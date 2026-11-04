@@ -1,0 +1,29 @@
+name: GeoPulse CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build app image
+        run: docker compose build web
+      - name: Start PostGIS
+        run: docker compose up -d db
+      - name: Wait for PostGIS
+        run: |
+          for i in $(seq 1 30); do
+            if docker compose exec -T db pg_isready -U geopulse -d geopulse; then exit 0; fi
+            sleep 2
+          done
+          docker compose logs db
+          exit 1
+      - name: Django system checks
+        run: docker compose run --rm web python manage.py check
+      - name: Verify spatial stack
+        run: docker compose run --rm web python manage.py check_geo_stack
+      - name: Run tests
+        run: docker compose run --rm web python manage.py test
