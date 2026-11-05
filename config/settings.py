@@ -21,6 +21,7 @@ INSTALLED_APPS = [
     "django.contrib.gis",
     "apps.core",
     "apps.geography",
+    "django.contrib.postgres",
 ]
 
 MIDDLEWARE = [
