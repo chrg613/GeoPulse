@@ -1,0 +1,317 @@
+{% extends "base.html" %}
+
+{% block title %}Analysis Run #{{ run.pk }} Results — GeoPulse{% endblock %}
+
+{% block content %}
+<div class="container-narrow">
+  <div class="page-header" style="display: flex; justify-content: space-between; align-items: flex-start;">
+    <div>
+      <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 4px;">
+        <h1 class="page-title">Analysis Run #{{ run.pk }}</h1>
+        <span class="badge {% if run.status == 'succeeded' %}badge-success{% else %}badge-danger{% endif %}">
+          {{ run.status }}
+        </span>
+      </div>
+      <p class="page-subtitle">
+        {{ run.study_area.name }} • Completed in {{ run.duration_seconds|default:"—" }}s • Method {{ run.method_version }}
+      </p>
+    </div>
+
+    <!-- Export Buttons -->
+    <div style="display: flex; gap: 8px;">
+      <a href="/api/v1/analysis-runs/{{ run.pk }}/export.csv" class="btn-secondary" style="font-size: 0.78rem;">
+        <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+        Download CSV
+      </a>
+      <a href="/api/v1/analysis-runs/{{ run.pk }}/export.geojson" class="btn-secondary" style="font-size: 0.78rem;">
+        <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+        Download GeoJSON
+      </a>
+    </div>
+  </div>
+
+  <div class="alert-caveat">
+    <svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" style="flex-shrink:0;"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+    <div>
+      <strong>Run Provenance & Population Notice:</strong> Evaluated {{ metrics.populated_cells_count|default:"—" }} populated cells ({{ metrics.eligible_population|floatformat:0 }} residents) within the rectangular pilot window. Routing durations represent Valhalla pedestrian network traversal; missing/unroutable origins remain unrouted (never coerced to 0 minutes).
+    </div>
+  </div>
+
+  <!-- KPI Cards -->
+  <div class="kpi-grid">
+    <div class="kpi-card">
+      <span class="kpi-label">Eligible Population</span>
+      <span class="kpi-value">{{ metrics.eligible_population|floatformat:0 }}</span>
+      <span class="kpi-subtext">Across {{ metrics.populated_cells_count }} residential cells</span>
+    </div>
+
+    <div class="kpi-card">
+      <span class="kpi-label">Mean Score (15m)</span>
+      <span class="kpi-value">{{ metrics.composite_scores.mean_score_15|floatformat:1|default:"—" }}</span>
+      <span class="kpi-subtext">out of 100 max composite</span>
+    </div>
+
+    <div class="kpi-card">
+      <span class="kpi-label">Mean Score (10m)</span>
+      <span class="kpi-value">{{ metrics.composite_scores.mean_score_10|floatformat:1|default:"—" }}</span>
+      <span class="kpi-subtext">out of 100 max composite</span>
+    </div>
+
+    <div class="kpi-card">
+      <span class="kpi-label">Equity (15m Gini)</span>
+      <span class="kpi-value">{{ metrics.composite_scores.gini_coefficient_15|floatformat:4|default:"—" }}</span>
+      <span class="kpi-subtext">0 = equal, 1 = extreme inequality</span>
+    </div>
+  </div>
+
+  <!-- Interactive Map Section -->
+  <div class="card" style="padding: 0; overflow: hidden; margin-bottom: 24px;">
+    <div style="padding: 14px 20px; border-bottom: 1px solid var(--surface-border); display: flex; justify-content: space-between; align-items: center;">
+      <div>
+        <h2 style="font-size: 1rem; font-weight: 700;">Cell Accessibility Choropleth</h2>
+        <span style="font-size: 0.75rem; color: var(--ink-muted);">15-Minute Composite Score per 100m grid cell</span>
+      </div>
+      <div style="display: flex; gap: 8px;">
+        <select id="metricSelector" class="study-area-select" style="font-size: 0.78rem;" onchange="updateChoropleth(this.value)">
+          <option value="score_15" selected>15-Minute Composite Score</option>
+          <option value="score_10">10-Minute Composite Score</option>
+          <option value="score_5">5-Minute Composite Score</option>
+          {% for cat, data in metrics.categories.items %}
+            <option value="{{ cat }}">{{ cat|title }} Walking Time (minutes)</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+
+    <div id="resultMap" style="height: 420px; width: 100%; background: #E2E8F0;"></div>
+    <div id="mapLegendBar" style="padding: 10px 18px; background: var(--surface-subtle); border-top: 1px solid var(--surface-border); display: flex; justify-content: space-between; align-items: center; font-size: 0.75rem;">
+      <span id="legendTitle" style="font-weight: 600; color: var(--ink-secondary);">Legend: 15-Minute Composite Score</span>
+      <div id="legendSwatches" style="display: flex; gap: 12px; align-items: center;"></div>
+    </div>
+  </div>
+
+  <!-- Category Cumulative Opportunity Breakdown -->
+  <div class="card">
+    <div class="card-title">Category Opportunity & Cumulative Coverage</div>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Category</th>
+          <th>Destinations</th>
+          <th>≤ 5 min</th>
+          <th>≤ 10 min</th>
+          <th>≤ 15 min</th>
+          <th>Median Walk (p50)</th>
+          <th>90th %ile (p90)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for cat, data in metrics.categories.items %}
+          <tr>
+            <td>
+              <strong style="text-transform: capitalize;">{{ cat }}</strong>
+            </td>
+            <td>{{ data.destinations_count }}</td>
+            {% if data.is_calculable %}
+              <td>
+                <strong>{{ data.cumulative_coverage.5.coverage_pct|floatformat:1 }}%</strong>
+                <span style="font-size: 0.72rem; color: var(--ink-muted);">({{ data.cumulative_coverage.5.covered_population|floatformat:0 }})</span>
+              </td>
+              <td>
+                <strong>{{ data.cumulative_coverage.10.coverage_pct|floatformat:1 }}%</strong>
+                <span style="font-size: 0.72rem; color: var(--ink-muted);">({{ data.cumulative_coverage.10.covered_population|floatformat:0 }})</span>
+              </td>
+              <td>
+                <strong>{{ data.cumulative_coverage.15.coverage_pct|floatformat:1 }}%</strong>
+                <span style="font-size: 0.72rem; color: var(--ink-muted);">({{ data.cumulative_coverage.15.covered_population|floatformat:0 }})</span>
+              </td>
+              <td>{{ data.travel_time_minutes.p50_median|default:"—"|floatformat:1 }} min</td>
+              <td>{{ data.travel_time_minutes.p90|default:"—"|floatformat:1 }} min</td>
+            {% else %}
+              <td colspan="5" style="color: var(--ink-muted); font-style: italic;">
+                NOT CALCULABLE — No destinations mapped in study area
+              </td>
+            {% endif %}
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Marginal Time Bands -->
+  <div class="card">
+    <div class="card-title">Disjoint Marginal Walking-Time Bands</div>
+    <p style="font-size: 0.8rem; color: var(--ink-muted); margin-bottom: 16px;">
+      Non-overlapping population partitioning. The 4 bands sum to exactly 100% of the eligible population.
+    </p>
+
+    {% for cat, data in metrics.categories.items %}
+      {% if data.is_calculable %}
+        <div style="margin-bottom: 20px;">
+          <div style="font-weight: 700; font-size: 0.85rem; text-transform: capitalize; margin-bottom: 6px;">{{ cat }}</div>
+          <div style="display: flex; width: 100%; height: 26px; border-radius: 6px; overflow: hidden; background: #E2E8F0;">
+            {% for band in data.marginal_bands %}
+              {% if band.percentage > 0 %}
+                <div style="width: {{ band.percentage }}%; height: 100%;
+                  {% if forloop.counter == 1 %}background: #0D9488;
+                  {% elif forloop.counter == 2 %}background: #D97706;
+                  {% elif forloop.counter == 3 %}background: #EA580C;
+                  {% else %}background: #E11D48;{% endif %}
+                  display: flex; align-items: center; justify-content: center; color: #fff; font-size: 0.72rem; font-weight: 700;"
+                  title="{{ band.label }}: {{ band.percentage }}% ({{ band.population }} residents)">
+                  {% if band.percentage >= 8 %}{{ band.label }} ({{ band.percentage|floatformat:0 }}%){% endif %}
+                </div>
+              {% endif %}
+            {% endfor %}
+          </div>
+          <div style="display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--ink-muted); margin-top: 4px;">
+            <span>0–5m (Highly Walkable)</span>
+            <span>>5–10m (Moderate)</span>
+            <span>>10–15m (Edge Walk)</span>
+            <span>>15m or Unrouted (Underserved)</span>
+          </div>
+        </div>
+      {% endif %}
+    {% endfor %}
+  </div>
+
+  <!-- Provenance & Disclosures -->
+  <div class="card">
+    <div class="card-title">Source Manifest & Methodology Disclosures</div>
+    <div style="font-size: 0.82rem; line-height: 1.6; color: var(--ink-secondary);">
+      <p><strong>Population Data:</strong> {{ manifest.population_dataset.name|default:"GHS-POP R2023A" }} ({{ manifest.population_dataset.epoch_kind }}, {{ manifest.population_dataset.reference_epoch }}). {{ manifest.population_dataset.disclosure }}</p>
+      <p style="margin-top: 6px;"><strong>Routing Engine:</strong> Valhalla pedestrian routing ({{ manifest.routing.base_url }}). {{ manifest.routing.limitations }}</p>
+      <p style="margin-top: 6px;"><strong>Study Area:</strong> {{ manifest.study_area.name }}. {{ manifest.study_area.boundary_caveat }}</p>
+      <p style="margin-top: 6px;"><strong>OSM Attribution:</strong> {{ manifest.osm_source.attribution }}</p>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+let resultMap;
+let gridLayer;
+const runId = {{ run.pk }};
+
+function getColorForMetric(val, metric) {
+  if (val === null || val === undefined) {
+    return "#64748B"; // slate: unrouted / beyond bounds
+  }
+  if (metric.startsWith("score_")) {
+    if (val >= 80) return "#0D9488"; // High opportunity (teal)
+    if (val >= 60) return "#10B981"; // Good (emerald)
+    if (val >= 40) return "#D97706"; // Moderate (amber)
+    if (val >= 20) return "#EA580C"; // Low (orange)
+    return "#E11D48"; // Very low (rose)
+  } else {
+    // Travel time in minutes: lower is better!
+    if (val <= 5.0) return "#0D9488"; // Highly walkable <= 5m
+    if (val <= 10.0) return "#10B981"; // Moderate <= 10m
+    if (val <= 15.0) return "#D97706"; // Edge <= 15m
+    return "#E11D48"; // Beyond 15m
+  }
+}
+
+function renderLegend(metric) {
+  const container = document.getElementById("legendSwatches");
+  const title = document.getElementById("legendTitle");
+  if (!container || !title) return;
+
+  if (metric.startsWith("score_")) {
+    title.textContent = `Legend: ${metric.replace('_', ' ').toUpperCase()} (0–100 Scale, higher is better)`;
+    container.innerHTML = `
+      <span style="display:flex;align-items:center;gap:4px;"><span style="width:12px;height:12px;background:#0D9488;border-radius:2px;"></span> &ge;80 (High)</span>
+      <span style="display:flex;align-items:center;gap:4px;"><span style="width:12px;height:12px;background:#10B981;border-radius:2px;"></span> 60–80</span>
+      <span style="display:flex;align-items:center;gap:4px;"><span style="width:12px;height:12px;background:#D97706;border-radius:2px;"></span> 40–60</span>
+      <span style="display:flex;align-items:center;gap:4px;"><span style="width:12px;height:12px;background:#EA580C;border-radius:2px;"></span> 20–40</span>
+      <span style="display:flex;align-items:center;gap:4px;"><span style="width:12px;height:12px;background:#E11D48;border-radius:2px;"></span> &lt;20</span>
+      <span style="display:flex;align-items:center;gap:4px;"><span style="width:12px;height:12px;background:#64748B;border-radius:2px;"></span> Unrouted</span>
+    `;
+  } else {
+    title.textContent = `Legend: ${metric.toUpperCase()} Walking Travel Time (minutes, lower is better)`;
+    container.innerHTML = `
+      <span style="display:flex;align-items:center;gap:4px;"><span style="width:12px;height:12px;background:#0D9488;border-radius:2px;"></span> &le;5 min (Walkable)</span>
+      <span style="display:flex;align-items:center;gap:4px;"><span style="width:12px;height:12px;background:#10B981;border-radius:2px;"></span> >5–10 min</span>
+      <span style="display:flex;align-items:center;gap:4px;"><span style="width:12px;height:12px;background:#D97706;border-radius:2px;"></span> >10–15 min</span>
+      <span style="display:flex;align-items:center;gap:4px;"><span style="width:12px;height:12px;background:#E11D48;border-radius:2px;"></span> >15 min</span>
+      <span style="display:flex;align-items:center;gap:4px;"><span style="width:12px;height:12px;background:#64748B;border-radius:2px;"></span> Unroutable</span>
+    `;
+  }
+}
+
+document.addEventListener("DOMContentLoaded", function () {
+  resultMap = L.map("resultMap", { zoomControl: true });
+
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: "© OpenStreetMap contributors"
+  }).addTo(resultMap);
+
+  {% if boundary_geojson %}
+    const boundaryGeo = {{ boundary_geojson|safe }};
+    const bLayer = L.geoJSON(boundaryGeo, {
+      style: { color: "#0D9488", weight: 2, dashArray: "4, 4", fillColor: "transparent" }
+    }).addTo(resultMap);
+    resultMap.fitBounds(bLayer.getBounds(), { padding: [20, 20] });
+  {% endif %}
+
+  updateChoropleth("score_15");
+});
+
+function updateChoropleth(metric) {
+  if (gridLayer) resultMap.removeLayer(gridLayer);
+  renderLegend(metric);
+
+  fetch(`/api/v1/analysis-runs/${runId}/cells/?metric=${metric}&limit=600`)
+    .then(res => res.json())
+    .then(data => {
+      gridLayer = L.geoJSON(data, {
+        style: function (feat) {
+          const val = feat.properties.selected_metric_value;
+          return {
+            fillColor: getColorForMetric(val, metric),
+            weight: 0.5,
+            opacity: 0.8,
+            color: "#475569",
+            fillOpacity: 0.65
+          };
+        },
+        onEachFeature: function (feat, layer) {
+          const p = feat.properties;
+          let metricDisplay = "—";
+          if (p.selected_metric_value !== null && p.selected_metric_value !== undefined) {
+            metricDisplay = metric.startsWith("score_")
+              ? p.selected_metric_value.toFixed(1) + " / 100"
+              : p.selected_metric_value.toFixed(1) + " min";
+          } else {
+            metricDisplay = metric.startsWith("score_") ? "Uncalculated" : "Unroutable / >15 min";
+          }
+
+          let categoryListHtml = "";
+          if (p.category_results) {
+            categoryListHtml = "<div style='margin-top:6px;font-size:0.75rem;'><strong>Walk Times:</strong><br>";
+            for (const [catName, catData] of Object.entries(p.category_results)) {
+              const dur = catData.min_duration_minutes !== null ? `${catData.min_duration_minutes.toFixed(1)}m` : 'unrouted';
+              categoryListHtml += `<span style='margin-right:6px;'>${catName}: ${dur}</span>`;
+            }
+            categoryListHtml += "</div>";
+          }
+
+          layer.bindPopup(
+            `<div style="font-family:inherit;font-size:0.8rem;line-height:1.5;">` +
+            `<strong>Cell ${p.grid_key}</strong><br>` +
+            `Population: ${p.population_count.toFixed(1)}<br>` +
+            `Active Metric (<strong>${metric}</strong>): <strong>${metricDisplay}</strong><br>` +
+            `Score 15m: ${p.score_15 !== null ? p.score_15.toFixed(1) : '—'} | ` +
+            `10m: ${p.score_10 !== null ? p.score_10.toFixed(1) : '—'} | ` +
+            `5m: ${p.score_5 !== null ? p.score_5.toFixed(1) : '—'}` +
+            categoryListHtml +
+            `</div>`
+          );
+        }
+      }).addTo(resultMap);
+    });
+}
+</script>
+{% endblock %}

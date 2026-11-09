@@ -3,6 +3,29 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+# Auto-detect bundled GDAL and GEOS libraries from rasterio / shapely on macOS
+if "GDAL_LIBRARY_PATH" not in os.environ:
+    try:
+        import rasterio
+        rasterio_dylibs = Path(rasterio.__file__).parent / ".dylibs"
+        for candidate in rasterio_dylibs.glob("libgdal*.dylib"):
+            os.environ["GDAL_LIBRARY_PATH"] = str(candidate)
+            GDAL_LIBRARY_PATH = str(candidate)
+            break
+    except Exception:
+        pass
+
+if "GEOS_LIBRARY_PATH" not in os.environ:
+    try:
+        import shapely
+        shapely_dylibs = Path(shapely.__file__).parent / ".dylibs"
+        for candidate in shapely_dylibs.glob("libgeos_c*.dylib"):
+            os.environ["GEOS_LIBRARY_PATH"] = str(candidate)
+            GEOS_LIBRARY_PATH = str(candidate)
+            break
+    except Exception:
+        pass
+
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "unsafe-local-development-key")
 DEBUG = os.getenv("DJANGO_DEBUG", "0").lower() in {"1", "true", "yes"}
 ALLOWED_HOSTS = [
@@ -21,6 +44,7 @@ INSTALLED_APPS = [
     "django.contrib.gis",
     "apps.core",
     "apps.geography",
+    "apps.accessibility",
     "django.contrib.postgres",
 ]
 
@@ -45,6 +69,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "apps.accessibility.context_processors.study_area_context",
             ],
         },
     }
@@ -78,4 +103,14 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+STATICFILES_DIRS = [BASE_DIR / "static"]
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+# ---------------------------------------------------------------------------
+# Routing (Valhalla)
+# ---------------------------------------------------------------------------
+# Base URL for the Valhalla pedestrian routing service.
+# Override with the VALHALLA_BASE_URL environment variable in production or
+# when running docker compose --profile routing up -d valhalla.
+# Leave blank to use the default (http://localhost:8002).
+VALHALLA_BASE_URL = os.getenv("VALHALLA_BASE_URL", "http://localhost:8002")

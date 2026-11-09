@@ -1,0 +1,17 @@
+"""URL routing for GeoPulse Analyst Platform."""
+
+from django.urls import path
+
+from apps.accessibility import views
+
+urlpatterns = [
+    path("", views.overview_view, name="overview"),
+    path("explore/", views.explore_view, name="explore"),
+    path("analysis/new/", views.analyze_new_view, name="analyze_new"),
+    path("analysis/<int:run_id>/", views.analysis_results_view, name="analysis_results"),
+    path("compare/", views.compare_view, name="compare"),
+    path("data/", views.data_quality_view, name="data_quality"),
+    path("profiles/", views.profiles_view, name="profiles"),
+    path("profiles/<int:profile_id>/edit/", views.profile_edit_view, name="profile_edit"),
+    path("profiles/<int:profile_id>/delete/", views.profile_delete_view, name="profile_delete"),
+]

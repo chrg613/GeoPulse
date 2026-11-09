@@ -1,0 +1,305 @@
+{% extends "base.html" %}
+
+{% block title %}Explore — GeoPulse Urban Observatory{% endblock %}
+{% block content_extra_class %}no-padding{% endblock %}
+
+{% block content %}
+<div class="map-container-full">
+  <div id="map"></div>
+
+  <!-- Layer Controls Floating Panel -->
+  <div class="map-overlay-panel">
+    <div class="panel-title">Map Layers</div>
+
+    <div style="margin-bottom: 12px;">
+      <div style="font-size: 0.72rem; font-weight: 700; color: var(--ink-muted); text-transform: uppercase; margin-bottom: 6px;">Facility Categories</div>
+      <div class="layer-toggle-group">
+        <label class="layer-toggle-item">
+          <input type="checkbox" id="layerParks" checked onchange="toggleFacilityLayer('parks', this.checked)">
+          <span class="color-dot" style="background: var(--cat-parks);"></span>
+          <span>Parks & Recreation</span>
+        </label>
+        <label class="layer-toggle-item">
+          <input type="checkbox" id="layerTransit" checked onchange="toggleFacilityLayer('transit', this.checked)">
+          <span class="color-dot" style="background: var(--cat-transit);"></span>
+          <span>Transit & Stations</span>
+        </label>
+        <label class="layer-toggle-item">
+          <input type="checkbox" id="layerEducation" checked onchange="toggleFacilityLayer('education', this.checked)">
+          <span class="color-dot" style="background: var(--cat-education);"></span>
+          <span>Education</span>
+        </label>
+        <label class="layer-toggle-item">
+          <input type="checkbox" id="layerHealthcare" checked onchange="toggleFacilityLayer('healthcare', this.checked)">
+          <span class="color-dot" style="background: var(--cat-healthcare);"></span>
+          <span>Healthcare</span>
+        </label>
+        <label class="layer-toggle-item">
+          <input type="checkbox" id="layerCivic" checked onchange="toggleFacilityLayer('civic', this.checked)">
+          <span class="color-dot" style="background: var(--cat-civic);"></span>
+          <span>Civic & Government</span>
+        </label>
+      </div>
+    </div>
+
+    <hr style="border: none; border-top: 1px solid var(--surface-border); margin: 10px 0;">
+
+    <div>
+      <div style="font-size: 0.72rem; font-weight: 700; color: var(--ink-muted); text-transform: uppercase; margin-bottom: 6px;">Thematic Analysis Layer</div>
+      <select id="metricSelect" class="study-area-select" style="width: 100%; font-size: 0.78rem;" onchange="updateAnalysisLayer(this.value)">
+        <option value="none">No Choropleth (Basemap Only)</option>
+        <option value="population">Population Density (GHS-POP 2025)</option>
+        {% if selected_run %}
+          <option value="score_15" selected>15-Minute Composite Score (Run #{{ selected_run.pk }})</option>
+          <option value="score_10">10-Minute Composite Score (Run #{{ selected_run.pk }})</option>
+          <option value="score_5">5-Minute Composite Score (Run #{{ selected_run.pk }})</option>
+          <option value="parks">Parks Travel Time (Minutes)</option>
+          <option value="transit">Transit Travel Time (Minutes)</option>
+          <option value="healthcare">Healthcare Travel Time (Minutes)</option>
+        {% endif %}
+      </select>
+    </div>
+
+    {% if runs %}
+      <div style="margin-top: 10px; font-size: 0.72rem; color: var(--ink-muted);">
+        Using Analysis Run:
+        <select style="font-size: 0.72rem; padding: 2px 4px; border-radius: 4px; border: 1px solid var(--surface-border);" onchange="window.location.href='?study_area={{ study_area.slug }}&run_id=' + this.value">
+          {% for r in runs %}
+            <option value="{{ r.pk }}" {% if selected_run and r.pk == selected_run.pk %}selected{% endif %}>
+              Run #{{ r.pk }} ({{ r.completed_at|date:"M d, H:i" }})
+            </option>
+          {% endfor %}
+        </select>
+      </div>
+    {% endif %}
+  </div>
+
+  <!-- Legend -->
+  <div id="mapLegend" class="map-legend-bottom">
+    <div id="legendTitle" style="font-weight: 700;">15-Minute Composite Access Score</div>
+    <div class="legend-bar">
+      <div class="legend-swatch" style="background: #E11D48;"></div>
+      <div class="legend-swatch" style="background: #EA580C;"></div>
+      <div class="legend-swatch" style="background: #D97706;"></div>
+      <div class="legend-swatch" style="background: #10B981;"></div>
+      <div class="legend-swatch" style="background: #0D9488;"></div>
+    </div>
+    <div class="legend-labels">
+      <span>0 (Low)</span>
+      <span>25</span>
+      <span>50</span>
+      <span>75</span>
+      <span>100 (High)</span>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+let map;
+let facilityLayers = {};
+let gridLayer = null;
+let currentMetric = "score_15";
+const studySlug = "{{ study_area.slug }}";
+const runId = {% if selected_run %}{{ selected_run.pk }}{% else %}null{% endif %};
+
+const catColors = {
+  parks: "#10B981",
+  transit: "#8B5CF6",
+  education: "#3B82F6",
+  healthcare: "#EF4444",
+  civic: "#F59E0B"
+};
+
+document.addEventListener("DOMContentLoaded", function () {
+  map = L.map("map", { zoomControl: true });
+
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: "© OpenStreetMap contributors | Valhalla Routing"
+  }).addTo(map);
+
+  {% if boundary_geojson %}
+    const boundaryGeo = {{ boundary_geojson|safe }};
+    const bLayer = L.geoJSON(boundaryGeo, {
+      style: {
+        color: "#0D9488",
+        weight: 2,
+        dashArray: "4, 4",
+        fillColor: "transparent"
+      }
+    }).addTo(map);
+    map.fitBounds(bLayer.getBounds(), { padding: [30, 30] });
+  {% else %}
+    map.setView([28.62, 77.37], 14);
+  {% endif %}
+
+  // Load facilities
+  loadFacilities();
+
+  // Load initial analysis choropleth if run exists
+  if (runId) {
+    updateAnalysisLayer("score_15");
+  } else {
+    updateAnalysisLayer("none");
+  }
+});
+
+function loadFacilities() {
+  ["parks", "transit", "education", "healthcare", "civic"].forEach(cat => {
+    fetch(`/api/v1/study-areas/${studySlug}/features/?category=${cat}&limit=300`)
+      .then(res => res.json())
+      .then(data => {
+        if (!data.features) return;
+        facilityLayers[cat] = L.geoJSON(data, {
+          pointToLayer: function (feature, latlng) {
+            return L.circleMarker(latlng, {
+              radius: cat === "transit" ? 6 : 5,
+              fillColor: catColors[cat],
+              color: "#FFFFFF",
+              weight: 1.5,
+              opacity: 1,
+              fillOpacity: 0.9
+            });
+          },
+          onEachFeature: function (feature, layer) {
+            const p = feature.properties;
+            layer.bindPopup(
+              `<div style="font-family: system-ui; font-size: 0.82rem;">` +
+              `<strong style="font-size: 0.9rem; color: #17212B;">${p.name || 'Facility'}</strong><br>` +
+              `<span style="color: #64748B;">Category:</span> ${p.category}<br>` +
+              `<span style="color: #64748B;">Class:</span> ${p.feature_class}<br>` +
+              `<span style="color: #64748B;">Access:</span> ${p.access_level}<br>` +
+              `<span style="color: #94A3B8; font-size: 0.72rem;">OSM: ${p.osm_type}/${p.osm_id}</span>` +
+              `</div>`
+            );
+          }
+        }).addTo(map);
+      });
+  });
+}
+
+function toggleFacilityLayer(cat, visible) {
+  if (!facilityLayers[cat]) return;
+  if (visible) {
+    map.addLayer(facilityLayers[cat]);
+  } else {
+    map.removeLayer(facilityLayers[cat]);
+  }
+}
+
+function getScoreColor(val) {
+  if (val === null || val === undefined) return "#94A3B8";
+  if (val >= 80) return "#0D9488";
+  if (val >= 60) return "#10B981";
+  if (val >= 40) return "#D97706";
+  if (val >= 20) return "#EA580C";
+  return "#E11D48";
+}
+
+function getPopColor(val) {
+  if (val <= 0) return "#CBD5E1";
+  if (val <= 50) return "#FEF08A";
+  if (val <= 150) return "#F59E0B";
+  if (val <= 300) return "#EA580C";
+  return "#991B1B";
+}
+
+function updateAnalysisLayer(metric) {
+  currentMetric = metric;
+  if (gridLayer) {
+    map.removeLayer(gridLayer);
+    gridLayer = null;
+  }
+
+  const legend = document.getElementById("mapLegend");
+  const legendTitle = document.getElementById("legendTitle");
+
+  if (metric === "none") {
+    legend.style.display = "none";
+    return;
+  }
+
+  legend.style.display = "block";
+
+  if (metric === "population") {
+    legendTitle.innerText = "Estimated Population (GHS-POP 2025)";
+    legend.innerHTML = `
+      <div style="font-weight: 700;">Population Count / 100m Cell</div>
+      <div class="legend-bar">
+        <div class="legend-swatch" style="background: #CBD5E1;"></div>
+        <div class="legend-swatch" style="background: #FEF08A;"></div>
+        <div class="legend-swatch" style="background: #F59E0B;"></div>
+        <div class="legend-swatch" style="background: #EA580C;"></div>
+        <div class="legend-swatch" style="background: #991B1B;"></div>
+      </div>
+      <div class="legend-labels">
+        <span>0</span>
+        <span>50</span>
+        <span>150</span>
+        <span>300</span>
+        <span>500+</span>
+      </div>
+    `;
+
+    fetch(`/api/v1/study-areas/${studySlug}/grid/?limit=600`)
+      .then(res => res.json())
+      .then(data => {
+        gridLayer = L.geoJSON(data, {
+          style: function (feat) {
+            return {
+              fillColor: getPopColor(feat.properties.population_count),
+              weight: 0.5,
+              opacity: 0.8,
+              color: "#64748B",
+              fillOpacity: 0.6
+            };
+          },
+          onEachFeature: function (feat, layer) {
+            layer.bindPopup(
+              `<strong>Grid Cell: ${feat.properties.grid_key}</strong><br>` +
+              `Population: ${feat.properties.population_count.toFixed(1)} residents<br>` +
+              `Area Fraction: ${(feat.properties.area_fraction * 100).toFixed(1)}%`
+            );
+          }
+        }).addTo(map);
+        gridLayer.bringToBack();
+      });
+
+  } else if (runId) {
+    legendTitle.innerText = metric.startsWith("score") ? "Composite Accessibility Score" : `${metric.toUpperCase()} Walking Time (min)`;
+
+    fetch(`/api/v1/analysis-runs/${runId}/cells/?metric=${metric}&limit=600`)
+      .then(res => res.json())
+      .then(data => {
+        gridLayer = L.geoJSON(data, {
+          style: function (feat) {
+            const val = feat.properties.selected_metric_value;
+            return {
+              fillColor: getScoreColor(val),
+              weight: 0.5,
+              opacity: 0.7,
+              color: "#475569",
+              fillOpacity: 0.55
+            };
+          },
+          onEachFeature: function (feat, layer) {
+            const p = feat.properties;
+            layer.bindPopup(
+              `<div style="font-size: 0.82rem;">` +
+              `<strong>Cell: ${p.grid_key}</strong><br>` +
+              `Population: ${p.population_count.toFixed(1)}<br>` +
+              `Score (15m): ${p.score_15 !== null ? p.score_15.toFixed(1) : '—'}<br>` +
+              `Score (10m): ${p.score_10 !== null ? p.score_10.toFixed(1) : '—'}<br>` +
+              `Score (5m): ${p.score_5 !== null ? p.score_5.toFixed(1) : '—'}` +
+              `</div>`
+            );
+          }
+        }).addTo(map);
+        gridLayer.bringToBack();
+      });
+  }
+}
+</script>
+{% endblock %}

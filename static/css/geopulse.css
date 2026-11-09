@@ -1,0 +1,624 @@
+/* ==========================================================================
+   GeoPulse Design System — "Urban Observatory"
+   ========================================================================== */
+
+:root {
+  --canvas-bg: #F4F5F1;
+  --surface-bg: #FFFFFF;
+  --surface-subtle: #F8FAFC;
+  --surface-border: #E2E8F0;
+
+  --ink-primary: #17212B;
+  --ink-secondary: #475569;
+  --ink-muted: #64748B;
+  --ink-light: #94A3B8;
+
+  --rail-bg: #111822;
+  --rail-hover: #1E293B;
+  --rail-active: #0D9488;
+  --rail-text: #E2E8F0;
+
+  /* Semantic accessibility palette */
+  --color-reach-5: #0D9488;    /* Mint/Teal: highly accessible */
+  --color-reach-10: #D97706;   /* Amber: moderate walk */
+  --color-reach-15: #EA580C;   /* Deep Orange: edge walk */
+  --color-unreachable: #E11D48;/* Coral/Rose: underserved */
+  --color-unrouted: #94A3B8;   /* Slate/Gray: unrouted or zero pop */
+
+  /* Category colors */
+  --cat-parks: #10B981;
+  --cat-education: #3B82F6;
+  --cat-healthcare: #EF4444;
+  --cat-transit: #8B5CF6;
+  --cat-civic: #F59E0B;
+
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
+
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: var(--font-sans);
+  background-color: var(--canvas-bg);
+  color: var(--ink-primary);
+  line-height: 1.5;
+  height: 100vh;
+  display: flex;
+  overflow: hidden;
+}
+
+/* --------------------------------------------------------------------------
+   App Shell & Rail Navigation
+   -------------------------------------------------------------------------- */
+
+.app-rail {
+  width: 68px;
+  background-color: var(--rail-bg);
+  color: var(--rail-text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 16px 0;
+  flex-shrink: 0;
+  z-index: 1000;
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.rail-brand {
+  margin-bottom: 24px;
+}
+
+.rail-logo {
+  width: 40px;
+  height: 40px;
+  background: linear-gradient(135deg, #0D9488 0%, #3B82F6 100%);
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-weight: 700;
+  font-size: 1.2rem;
+  letter-spacing: -0.5px;
+}
+
+.rail-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+
+.rail-link {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: #94A3B8;
+  text-decoration: none;
+  padding: 10px 0;
+  width: 100%;
+  font-size: 0.65rem;
+  font-weight: 500;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+  transition: all 0.15s ease;
+  border-left: 3px solid transparent;
+}
+
+.rail-link svg {
+  width: 22px;
+  height: 22px;
+  stroke-width: 2;
+  transition: transform 0.15s ease;
+}
+
+.rail-link:hover {
+  color: #FFFFFF;
+  background-color: var(--rail-hover);
+}
+
+.rail-link.active {
+  color: #FFFFFF;
+  background-color: rgba(13, 148, 136, 0.15);
+  border-left-color: var(--rail-active);
+}
+
+.rail-link.active svg {
+  color: var(--rail-active);
+  transform: scale(1.08);
+}
+
+.app-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+}
+
+/* --------------------------------------------------------------------------
+   Top Command Bar
+   -------------------------------------------------------------------------- */
+
+.command-bar {
+  height: 56px;
+  background-color: var(--surface-bg);
+  border-bottom: 1px solid var(--surface-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 24px;
+  flex-shrink: 0;
+  z-index: 500;
+}
+
+.command-left {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.study-area-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.study-area-select {
+  padding: 6px 12px;
+  border: 1px solid var(--surface-border);
+  border-radius: 6px;
+  background-color: var(--surface-subtle);
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ink-primary);
+  outline: none;
+  cursor: pointer;
+}
+
+.boundary-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background-color: #FEF3C7;
+  color: #92400E;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+
+.command-right {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.freshness-indicator {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+}
+
+.pulse-dot {
+  width: 8px;
+  height: 8px;
+  background-color: #10B981;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2);
+}
+
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background-color: #0D9488;
+  color: #FFFFFF;
+  padding: 7px 14px;
+  border-radius: 6px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-decoration: none;
+  border: none;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.btn-primary:hover {
+  background-color: #0F766E;
+}
+
+.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background-color: var(--surface-bg);
+  color: var(--ink-secondary);
+  border: 1px solid var(--surface-border);
+  padding: 7px 14px;
+  border-radius: 6px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-secondary:hover {
+  background-color: var(--surface-subtle);
+  color: var(--ink-primary);
+}
+
+/* --------------------------------------------------------------------------
+   Workspace & Views
+   -------------------------------------------------------------------------- */
+
+.workspace-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 24px;
+  position: relative;
+}
+
+.workspace-content.no-padding {
+  padding: 0;
+  overflow: hidden;
+}
+
+.container-narrow {
+  max-width: 1040px;
+  margin: 0 auto;
+}
+
+.page-header {
+  margin-bottom: 24px;
+}
+
+.page-title {
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+  color: var(--ink-primary);
+}
+
+.page-subtitle {
+  font-size: 0.88rem;
+  color: var(--ink-muted);
+  margin-top: 4px;
+}
+
+/* --------------------------------------------------------------------------
+   KPI Metric Cards
+   -------------------------------------------------------------------------- */
+
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.kpi-card {
+  background: var(--surface-bg);
+  border: 1px solid var(--surface-border);
+  border-radius: 8px;
+  padding: 16px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+}
+
+.kpi-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--ink-muted);
+  margin-bottom: 6px;
+}
+
+.kpi-value {
+  font-size: 1.75rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.kpi-subtext {
+  font-size: 0.75rem;
+  color: var(--ink-light);
+  margin-top: 6px;
+}
+
+/* --------------------------------------------------------------------------
+   Interactive Leaflet Map & Legend
+   -------------------------------------------------------------------------- */
+
+.map-container-full {
+  width: 100%;
+  height: 100%;
+  position: relative;
+}
+
+#map {
+  width: 100%;
+  height: 100%;
+  background-color: #E5E7EB;
+}
+
+.map-overlay-panel {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  z-index: 400;
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--surface-border);
+  border-radius: 8px;
+  padding: 14px;
+  width: 280px;
+  box-shadow: var(--shadow-md);
+}
+
+.panel-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--ink-muted);
+  margin-bottom: 10px;
+}
+
+.layer-toggle-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.layer-toggle-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+.layer-toggle-item input[type="checkbox"] {
+  accent-color: #0D9488;
+  cursor: pointer;
+}
+
+.color-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.map-legend-bottom {
+  position: absolute;
+  bottom: 24px;
+  right: 16px;
+  z-index: 400;
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--surface-border);
+  border-radius: 8px;
+  padding: 12px 16px;
+  box-shadow: var(--shadow-md);
+  font-size: 0.78rem;
+}
+
+.legend-bar {
+  display: flex;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.legend-swatch {
+  height: 12px;
+  width: 44px;
+  border-radius: 2px;
+}
+
+.legend-labels {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  font-size: 0.7rem;
+  color: var(--ink-muted);
+}
+
+/* --------------------------------------------------------------------------
+   Cards, Tables, and Forms
+   -------------------------------------------------------------------------- */
+
+.card {
+  background: var(--surface-bg);
+  border: 1px solid var(--surface-border);
+  border-radius: 8px;
+  padding: 20px;
+  box-shadow: var(--shadow-sm);
+  margin-bottom: 20px;
+}
+
+.card-title {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+  margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.data-table th {
+  text-align: left;
+  padding: 10px 12px;
+  background-color: var(--surface-subtle);
+  border-bottom: 1px solid var(--surface-border);
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.data-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--surface-border);
+  color: var(--ink-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.data-table tr:hover td {
+  background-color: #F8FAFC;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+
+.badge-success {
+  background-color: #D1FAE5;
+  color: #065F46;
+}
+
+.badge-warning {
+  background-color: #FEF3C7;
+  color: #92400E;
+}
+
+.badge-danger {
+  background-color: #FFE4E6;
+  color: #9F1239;
+}
+
+.badge-info {
+  background-color: #E0E7FF;
+  color: #3730A3;
+}
+
+/* --------------------------------------------------------------------------
+   Charts (Cumulative Bars & Marginal Bands)
+   -------------------------------------------------------------------------- */
+
+.chart-bar-container {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.chart-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.8rem;
+}
+
+.chart-row-label {
+  width: 90px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  flex-shrink: 0;
+}
+
+.chart-track {
+  flex: 1;
+  height: 22px;
+  background-color: #E2E8F0;
+  border-radius: 4px;
+  overflow: hidden;
+  position: relative;
+}
+
+.chart-fill {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  padding-left: 8px;
+  color: #FFFFFF;
+  font-size: 0.7rem;
+  font-weight: 700;
+  transition: width 0.4s ease;
+}
+
+.chart-value-label {
+  width: 90px;
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-primary);
+  flex-shrink: 0;
+}
+
+/* --------------------------------------------------------------------------
+   Alerts & Caveats
+   -------------------------------------------------------------------------- */
+
+.alert-caveat {
+  background-color: #FFFBEB;
+  border: 1px solid #FCD34D;
+  border-radius: 6px;
+  padding: 12px 16px;
+  font-size: 0.8rem;
+  color: #92400E;
+  margin-bottom: 20px;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.alert-caveat strong {
+  font-weight: 700;
+}
+
+/* Responsive adjustments */
+@media (max-width: 768px) {
+  body {
+    flex-direction: column;
+  }
+  .app-rail {
+    width: 100%;
+    height: 52px;
+    flex-direction: row;
+    padding: 0 16px;
+  }
+  .rail-nav {
+    flex-direction: row;
+    justify-content: space-around;
+  }
+  .rail-brand {
+    display: none;
+  }
+}

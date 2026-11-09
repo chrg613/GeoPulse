@@ -1,0 +1,90 @@
+{
+  "version": 0.6,
+  "generator": "Overpass API 0.7.62",
+  "osm3s": {
+    "timestamp_osm_base": "2026-11-05T00:00:00Z",
+    "copyright": "© OpenStreetMap contributors (ODbL)"
+  },
+  "elements": [
+    {
+      "type": "way",
+      "id": 2001,
+      "tags": {
+        "leisure": "park",
+        "name": "Noida City Forest"
+      },
+      "geometry": [
+        {"lat": 28.5800, "lon": 77.3300},
+        {"lat": 28.5850, "lon": 77.3300},
+        {"lat": 28.5850, "lon": 77.3350},
+        {"lat": 28.5800, "lon": 77.3350},
+        {"lat": 28.5800, "lon": 77.3300}
+      ]
+    },
+    {
+      "type": "way",
+      "id": 2002,
+      "tags": {
+        "amenity": "school",
+        "name": "Sector High School",
+        "building": "school"
+      },
+      "geometry": [
+        {"lat": 28.5810, "lon": 77.3310},
+        {"lat": 28.5830, "lon": 77.3310},
+        {"lat": 28.5830, "lon": 77.3330},
+        {"lat": 28.5810, "lon": 77.3330},
+        {"lat": 28.5810, "lon": 77.3310}
+      ]
+    },
+    {
+      "type": "way",
+      "id": 2003,
+      "tags": {
+        "highway": "primary",
+        "junction": "roundabout",
+        "highway_feature": "roundabout"
+      },
+      "geometry": [
+        {"lat": 28.5900, "lon": 77.3400},
+        {"lat": 28.5910, "lon": 77.3400},
+        {"lat": 28.5910, "lon": 77.3410},
+        {"lat": 28.5900, "lon": 77.3410},
+        {"lat": 28.5900, "lon": 77.3400}
+      ]
+    },
+    {
+      "type": "way",
+      "id": 2004,
+      "tags": {
+        "highway": "footway"
+      },
+      "geometry": [
+        {"lat": 28.5920, "lon": 77.3420},
+        {"lat": 28.5930, "lon": 77.3430},
+        {"lat": 28.5940, "lon": 77.3440}
+      ]
+    },
+    {
+      "type": "way",
+      "id": 2005,
+      "tags": {
+        "amenity": "hospital"
+      },
+      "geometry": [
+        {"lat": 28.5950, "lon": 77.3450}
+      ]
+    },
+    {
+      "type": "way",
+      "id": 2006,
+      "tags": {
+        "leisure": "park"
+      },
+      "geometry": [
+        {"lat": 28.5960, "lon": 77.3460},
+        {"lat": 28.5960, "lon": 77.3460}
+      ]
+    }
+  ]
+}

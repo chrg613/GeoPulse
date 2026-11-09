@@ -1,102 +1,150 @@
 # GeoPulse — Urban Accessibility & Infrastructure Analyzer
 
-GeoPulse is a research-oriented GIS application for measuring how well urban neighbourhoods are served by essential facilities. The intended differentiator is **network-based, population-aware, explainable accessibility analysis**, not a map that merely counts nearby points.
+GeoPulse is an explainable, reproducible spatial analytics platform for measuring pedestrian accessibility to essential urban facilities (parks, transit, education, healthcare, civic). It combines **population-weighted grid allocation**, **OSM facility normalization with logical transit station aggregation**, and **Valhalla network travel-time matrices** into a live, interactive analyst platform.
 
-> Current state: foundation scaffold. The database, Django project, health checks, initial spatial schema, methodology notes, and parallel agent task briefs are included. The OSM ingestion, routing adapter, scoring engine, UI, and reports are intentionally not represented as implemented yet.
+---
 
-## Product direction
+## Architecture & Data Flow
 
-For a bounded study area, GeoPulse will:
-
-1. ingest and preserve a versioned snapshot of OpenStreetMap features;
-2. create a regular analysis grid in a suitable local projected CRS;
-3. calculate pedestrian travel times from grid origins to mapped facilities using a routing engine;
-4. compute cumulative-opportunity, population-coverage, and distribution/equity indicators;
-5. explain each score and its data coverage/limitations;
-6. compare neighbourhoods using the same analysis profile and compatible data snapshots; and
-7. export a reproducible spatial audit (PDF plus CSV/GeoJSON).
-
-Read `docs/PROJECT_CHARTER.md`, `docs/ARCHITECTURE.md`, `docs/SCORING_METHOD.md`, and `docs/SCENARIO_OPTIMIZATION.md` before implementing features.
-
-## Stack baseline
-
-- Python 3.14
-- Django 6.1.3 + GeoDjango
-- PostgreSQL 17 + PostGIS 3.6
-- Docker Compose for reproducible local services
-- Valhalla as the planned pedestrian routing engine (introduced after OSM graph-tile preparation)
-- OpenStreetMap via bounded Overpass queries for the first pilot; regional PBF extracts for reproducible routing builds
-- Leaflet.js for map presentation (later milestone)
-
-The app container installs the native GEOS/GDAL/PROJ libraries needed by GeoDjango. This avoids requiring those libraries to be compiled or linked against Homebrew Python on the host Mac. The upstream `postgis/postgis:17-3.6` image currently publishes `amd64`; the supplied Compose configuration explicitly uses `linux/amd64` so it also runs on Apple Silicon through Docker Desktop emulation. That database container may be slower under emulation. The `POSTGIS_IMAGE` and `POSTGIS_PLATFORM` variables can be overridden after verifying an alternative multi-architecture image.
-
-## Quick start (Docker required)
-
-1. Install Docker Desktop and start it.
-2. In this directory, create the local environment file:
-
-   ```bash
-   cp .env.example .env
-   ```
-
-3. Build and start the database and Django app:
-
-   ```bash
-   docker compose up --build
-   ```
-
-4. Check the endpoints:
-
-   - Liveness: <http://localhost:8000/health/live/>
-   - Readiness (includes a PostGIS query): <http://localhost:8000/health/ready/>
-
-5. Run the initial stack diagnostic and tests:
-
-   ```bash
-   docker compose exec web python manage.py check_geo_stack
-   docker compose exec web python manage.py test
-   ```
-
-The web container runs migrations on startup for local development. Do not copy that startup pattern unchanged into a production deployment.
-
-## Without Docker
-
-Native GeoDjango installation on macOS requires compatible GEOS, GDAL, PROJ, and PostGIS libraries. Use the official GeoDjango macOS instructions and verify their library paths before trying a host-native install. The Docker route above is the supported project path for the first milestone.
-
-## Commands
-
-```bash
-docker compose up --build                  # start local development stack
-docker compose down                       # stop stack; keep database volume
-docker compose down -v                    # destructive: remove database volume
-docker compose exec web python manage.py check_geo_stack
-docker compose exec web python manage.py test
-docker compose exec web python manage.py makemigrations
-docker compose exec web python manage.py migrate
+```text
+                     ┌──────────────────────────────────────────────┐
+                     │ Browser: Django Templates + Leaflet.js UI    │
+                     │ Overview, Explore, Analyze, Results, Quality │
+                     └──────────────────────┬───────────────────────┘
+                                            │ JSON / GeoJSON (/api/v1/)
+                     ┌──────────────────────▼───────────────────────┐
+                     │ Django 6 + GeoDjango (GeoPulse Backend)      │
+                     │ Analysis Engine, Profiles, Provenance Audit  │
+                     └──────────────┬────────────────────────┬──────┘
+                                    │                        │
+                     Spatial Queries│                        │ Routing Matrices
+                     (GiST Indexed) │                        │ (≤50 Bounded Batches)
+                                    ▼                        ▼
+                     ┌──────────────────────┐  ┌────────────────────┐
+                     │ PostgreSQL 17        │  │ Valhalla (Docker)  │
+                     │ + PostGIS 3.6        │  │ Pedestrian Graph   │
+                     │ GridCells, Features  │  │ Costing & Matrices │
+                     └──────────────────────┘  └────────────────────┘
 ```
 
-## Repository rules
+---
 
-- Never commit `.env`, credentials, downloaded OSM extracts, raw OSM payloads, generated tiles, or exports containing user data.
-- Do not run large or repeated queries against public Overpass instances. Cache source responses and use extracts for repeatable/large studies.
-- Never label a Euclidean buffer as a walking catchment or isochrone.
-- Every derived metric must record the input snapshot, profile/method version, CRS, route mode, time threshold, and data date.
-- A score must be accompanied by its components and known limitations.
-- Tests must not depend on live Overpass, Valhalla, GHSL, or WorldPop services.
+## Stack & Services
 
-## Parallel CLI-agent work
+- **Python 3.14 + Django 6.1.3 + GeoDjango**
+- **PostgreSQL 17 + PostGIS 3.6**
+- **Valhalla 3.4.0** pedestrian routing service
+- **JRC GHS-POP R2023A** 100m native population grid (2025 modelled projection, EPSG:54009)
+- **OpenStreetMap** normalized feature ingestion with logical transit aggregation
+- **Leaflet 1.9.4** interactive choropleths and thematic facility layers (local offline fallback)
 
-See `AGENTS.md` and the three independent prompts in `docs/agent-tasks/`. Run them in separate worktrees/branches. Agent tasks are deliberately separated by file ownership; do not let two agents edit the same files concurrently.
+---
 
-## First milestone acceptance
+## Quick Start (Docker)
 
-- [ ] `docker compose up --build` starts the database and app without manual library-path edits.
-- [ ] `/health/live/` returns HTTP 200.
-- [ ] `/health/ready/` returns HTTP 200 and includes a PostGIS version string.
-- [ ] `check_geo_stack` reports PostgreSQL, PostGIS, GEOS, GDAL, and PROJ versions.
-- [ ] `python manage.py test` passes.
-- [ ] No external API calls are made during tests.
+### 1. Configure Environment
 
-## License and attribution
+```bash
+cp .env.example .env
+```
+
+Ensure `VALHALLA_BASE_URL` is configured for container-to-container communication:
+```env
+VALHALLA_BASE_URL=http://valhalla:8002
+```
+
+### 2. Start Services (with Valhalla Routing Profile)
+
+```bash
+# Start PostGIS database, Web app, and Valhalla pedestrian routing container
+docker compose --profile routing up -d --build
+```
+
+### 3. Verify Health & Stack
+
+```bash
+# Readiness check
+curl http://localhost:8000/health/ready/
+
+# Stack diagnostic
+docker compose exec web python manage.py check_geo_stack
+```
+
+### 4. Run Population-Weighted Accessibility Analysis
+
+```bash
+# Run analysis on the Noida Sector 62 pilot area
+docker compose exec web python manage.py run_accessibility_analysis --study-area noida-sector-62
+```
+
+---
+
+## Web Platform Pages
+
+Once the stack is running, access the Analyst Platform in your browser at `http://localhost:8000`:
+
+| Page | URL | Description |
+|---|---|---|
+| **Overview** | [`http://localhost:8000/`](http://localhost:8000/) | Study area summary, KPI tiles, facility map preview, recent runs list. |
+| **Explore** | [`http://localhost:8000/explore/`](http://localhost:8000/explore/) | Full Leaflet analyst map with toggleable categories and score choropleth. |
+| **Analyze** | [`http://localhost:8000/analysis/new/`](http://localhost:8000/analysis/new/) | Setup and launch new analysis runs with custom weights and thresholds. |
+| **Results** | [`http://localhost:8000/analysis/<id>/`](http://localhost:8000/analysis/1/) | KPIs, category opportunities, marginal time bands, Gini, CSV/GeoJSON exports. |
+| **Compare** | [`http://localhost:8000/compare/`](http://localhost:8000/compare/) | Side-by-side run comparison with comparability validation and diffs. |
+| **Quality** | [`http://localhost:8000/data/`](http://localhost:8000/data/) | Provenance audit, SHA-256 checks, transit station entrance diagnostics. |
+| **Profiles** | [`http://localhost:8000/profiles/`](http://localhost:8000/profiles/) | View and create reusable analysis weighting profiles. |
+
+---
+
+## Versioned REST API (`/api/v1/`)
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/v1/study-areas/` | List study areas, bounding boxes, and population metadata. |
+| `GET` | `/api/v1/study-areas/<slug>/summary/` | Full data quality, OSM facility counts, and latest run summary. |
+| `GET` | `/api/v1/study-areas/<slug>/features/` | GeoJSON facilities with optional `?category=` and `?bbox=` filtering. |
+| `GET` | `/api/v1/study-areas/<slug>/grid/` | GeoJSON population grid cells with optional `?bbox=` filtering. |
+| `GET` | `/api/v1/analysis-runs/` | List completed and in-progress analysis runs. |
+| `POST` | `/api/v1/analysis-runs/` | Trigger new analysis run with custom categories/weights. |
+| `GET` | `/api/v1/analysis-runs/<id>/` | Run metrics, category coverage, quantiles, and source manifest. |
+| `GET` | `/api/v1/analysis-runs/<id>/cells/` | GeoJSON cell accessibility results with `?metric=` and `?bbox=`. |
+| `GET` | `/api/v1/analysis-runs/<id>/export.csv` | Downloadable CSV with metadata header and cell scores. |
+| `GET` | `/api/v1/analysis-runs/<id>/export.geojson` | Downloadable GeoJSON file for GIS analysis (QGIS/ArcGIS). |
+| `GET` | `/api/v1/compare/?run_a=<id>&run_b=<id>` | Side-by-side comparative differences and percentage-point shifts. |
+| `GET` | `/api/v1/profiles/` | List saved analysis weighting profiles. |
+| `POST` | `/api/v1/profiles/` | Create a new named weighting profile. |
+
+---
+
+## Disclosures & Methodology
+
+1. **Pilot Boundary Caveat**:
+   The Noida Sector 62 pilot study area is a rectangular query envelope (`28.61–28.63°N, 77.36–77.38°E`), **not an official municipal administrative boundary**. 100% spatial intersection verifies query bounds execution, not municipal planning adherence.
+
+2. **Population Projection Notice**:
+   Population figures are derived from **JRC GHS-POP R2023A** calibrated to UN 2025 projections. The 2025 epoch is a modelled projection, not an observed census total. Pixels partially intersecting the boundary are allocated by area weighting under a uniform-within-cell assumption.
+   - *Citation:* Schiavina M., Freire S., Carioli A., MacManus K. (2023): GHS-POP R2023A - GHS population grid multitemporal (1975-2030), R2023A. European Commission, Joint Research Centre (JRC). DOI: 10.2905/2FF68A52-5B5B-4A22-8F40-C41DA8332CFE.
+   - *License:* Creative Commons Attribution 4.0 International (CC BY 4.0).
+
+3. **OpenStreetMap Attribution**:
+   Data © OpenStreetMap contributors, licensed under the Open Database License (ODbL). Facility mapping varies by community contribution; mapped status does not guarantee operational hours, accessibility, or adequate capacity.
+
+4. **Pedestrian Routing & Travel Times**:
+   Travel times are calculated using the Valhalla pedestrian routing engine (costing profile `pedestrian`). They reflect road and footpath network topology, **not straight-line Euclidean distance or circular buffers**. Unroutable origins remain unrouted (never coerced to 0 minutes). Pedestrian routing models network connectivity, not real-world sidewalk quality or personal safety.
+
+---
+
+## Automated Tests
+
+Run the full test suite (210 tests):
+
+```bash
+docker compose exec web python manage.py test
+```
+
+Check migrations and model integrity:
+
+```bash
+docker compose exec web python manage.py makemigrations --check --dry-run
+```
 
 GeoPulse source code should receive an explicit project license before public release. OpenStreetMap data is © OpenStreetMap contributors and is available under the Open Database License (ODbL); attribution and derivative-database obligations must be reviewed before publishing datasets or reports. Base map tile providers have separate terms from OSM data licensing.

@@ -1,0 +1,141 @@
+{
+  "version": 0.6,
+  "generator": "Overpass API 0.7.62",
+  "osm3s": {
+    "timestamp_osm_base": "2026-11-05T00:00:00Z",
+    "copyright": "© OpenStreetMap contributors (ODbL)"
+  },
+  "elements": [
+    {
+      "type": "relation",
+      "id": 3001,
+      "tags": {
+        "type": "multipolygon",
+        "leisure": "park",
+        "name": "Eco Park with Lake"
+      },
+      "members": [
+        {
+          "type": "way",
+          "ref": 2010,
+          "role": "outer",
+          "geometry": [
+            {"lat": 28.5600, "lon": 77.3500},
+            {"lat": 28.5700, "lon": 77.3500},
+            {"lat": 28.5700, "lon": 77.3600},
+            {"lat": 28.5600, "lon": 77.3600},
+            {"lat": 28.5600, "lon": 77.3500}
+          ]
+        },
+        {
+          "type": "way",
+          "ref": 2011,
+          "role": "inner",
+          "geometry": [
+            {"lat": 28.5630, "lon": 77.3530},
+            {"lat": 28.5670, "lon": 77.3530},
+            {"lat": 28.5670, "lon": 77.3570},
+            {"lat": 28.5630, "lon": 77.3570},
+            {"lat": 28.5630, "lon": 77.3530}
+          ]
+        }
+      ]
+    },
+    {
+      "type": "relation",
+      "id": 3002,
+      "tags": {
+        "type": "multipolygon",
+        "amenity": "university",
+        "name": "Technical University Campus"
+      },
+      "members": [
+        {
+          "type": "way",
+          "ref": 2020,
+          "role": "outer",
+          "geometry": [
+            {"lat": 28.5800, "lon": 77.3700},
+            {"lat": 28.5850, "lon": 77.3700},
+            {"lat": 28.5850, "lon": 77.3750}
+          ]
+        },
+        {
+          "type": "way",
+          "ref": 2021,
+          "role": "outer",
+          "geometry": [
+            {"lat": 28.5850, "lon": 77.3750},
+            {"lat": 28.5800, "lon": 77.3750},
+            {"lat": 28.5800, "lon": 77.3700}
+          ]
+        }
+      ]
+    },
+    {
+      "type": "relation",
+      "id": 3003,
+      "tags": {
+        "type": "multipolygon",
+        "amenity": "hospital",
+        "name": "Incomplete Campus"
+      },
+      "members": [
+        {
+          "type": "way",
+          "ref": 2030,
+          "role": "outer"
+        }
+      ]
+    },
+    {
+      "type": "relation",
+      "id": 3004,
+      "tags": {
+        "type": "multipolygon",
+        "leisure": "park",
+        "name": "Broken Boundary Park"
+      },
+      "members": [
+        {
+          "type": "way",
+          "ref": 2040,
+          "role": "outer",
+          "geometry": [
+            {"lat": 28.5900, "lon": 77.3800},
+            {"lat": 28.5950, "lon": 77.3800}
+          ]
+        },
+        {
+          "type": "way",
+          "ref": 2041,
+          "role": "outer",
+          "geometry": [
+            {"lat": 28.5960, "lon": 77.3810},
+            {"lat": 28.5980, "lon": 77.3820}
+          ]
+        }
+      ]
+    },
+    {
+      "type": "relation",
+      "id": 3005,
+      "tags": {
+        "type": "route",
+        "route": "bus",
+        "name": "Bus Route 34"
+      },
+      "members": [
+        {
+          "type": "way",
+          "ref": 2050,
+          "role": "",
+          "geometry": [
+            {"lat": 28.5900, "lon": 77.3800},
+            {"lat": 28.5950, "lon": 77.3800}
+          ]
+        }
+      ]
+    }
+  ]
+}

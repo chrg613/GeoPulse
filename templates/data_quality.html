@@ -1,0 +1,187 @@
+{% extends "base.html" %}
+
+{% block title %}Data Quality & Provenance — GeoPulse{% endblock %}
+
+{% block content %}
+<div class="container-narrow">
+  <div class="page-header">
+    <h1 class="page-title">Data Quality & Provenance Audit</h1>
+    <p class="page-subtitle">Traceability, checksum verification, transit aggregation diagnostics, and source disclosures.</p>
+  </div>
+
+  <div class="alert-caveat">
+    <svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" style="flex-shrink:0;"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+    <div>
+      <strong>Pilot Geometry Advisory:</strong> The Noida Sector 62 boundary polygon is an Overpass query envelope, not an official administrative boundary. 100% spatial intersection verifies query bounds execution, not municipal zoning adherence.
+    </div>
+  </div>
+
+  <!-- 1. Population Dataset Provenance -->
+  <div class="card">
+    <div class="card-title">1. Population Dataset Provenance (GHS-POP R2023A)</div>
+    <p style="font-size: 0.82rem; color: var(--ink-muted); margin-bottom: 16px;">
+      Each recorded population dataset is preserved as an immutable snapshot. Datasets represent distinct geographic clips and ingest batches.
+    </p>
+
+    {% for ds in pop_datasets %}
+      <div style="margin-bottom: 16px; padding: 14px 16px; border: 1px solid var(--surface-border); border-radius: 6px; background: var(--surface-card);">
+        <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px;">
+          <strong style="font-size: 0.95rem; color: var(--ink-primary);">Dataset #{{ ds.id }}: {{ ds.name }}</strong>
+          <div style="display: flex; gap: 6px;">
+            <span class="badge badge-info">Epoch: {{ ds.reference_epoch }}</span>
+            <span class="badge badge-info">{{ ds.get_epoch_kind_display }}</span>
+            <span class="badge badge-success">{{ ds.cells.count }} cells ingested</span>
+          </div>
+        </div>
+        <div style="font-size: 0.82rem; line-height: 1.6; color: var(--ink-secondary);">
+          <p><strong>Product Code:</strong> <code>{{ ds.product }}</code> | <strong>Publisher:</strong> {{ ds.get_publisher_display }}</p>
+          <p><strong>Native CRS & Nominal Resolution:</strong> {{ ds.native_crs }} @ {{ ds.native_resolution_m }}m grid</p>
+          <p><strong>License:</strong> {{ ds.license_name }} (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>) | <strong>Imported At:</strong> {{ ds.imported_at|date:"Y-m-d H:i" }}</p>
+          <p><strong>Raw GeoTIFF SHA-256:</strong> <code style="font-size: 0.72rem; background: var(--surface-subtle); padding: 2px 6px; border-radius: 4px;">{{ ds.raw_file_sha256 }}</code></p>
+          <p style="margin-top: 6px;"><strong>Citation:</strong> {{ ds.citation }}</p>
+        </div>
+      </div>
+    {% empty %}
+      <p style="font-size: 0.85rem; color: var(--ink-muted);">No population dataset ingested.</p>
+    {% endfor %}
+  </div>
+
+  <!-- 2. Logical Transit Station Diagnostics -->
+  <div class="card">
+    <div class="card-title">2. Logical Transit Station & Entrance Diagnostics</div>
+    <p style="font-size: 0.82rem; color: var(--ink-muted); margin-bottom: 16px;">
+      One stop-area relation represents one physical transit station. Station entrances are evaluated as legitimate pedestrian access candidates; platform tracks and centroids are excluded from standalone counting.
+    </p>
+
+    {% for item in station_details %}
+      <div style="margin-bottom: 20px; border: 1px solid var(--surface-border); border-radius: 6px; overflow: hidden;">
+        <div style="background: var(--surface-subtle); padding: 10px 14px; font-weight: 700; font-size: 0.88rem; display: flex; justify-content: space-between;">
+          <span>{{ item.station.name }} (relation/{{ item.station.osm_id }})</span>
+          <span class="badge badge-info">{{ item.members|length }} members</span>
+        </div>
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Member Ref</th>
+              <th>Type</th>
+              <th>Role</th>
+              <th>Class / Tags</th>
+              <th>Geometry</th>
+              <th>Routing Role</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for m in item.members %}
+              <tr>
+                <td><code>{{ m.member_type }}/{{ m.member_ref }}</code></td>
+                <td>{{ m.member_type }}</td>
+                <td>{{ m.role|default:"(empty)" }}</td>
+                <td>{{ m.member_feature.name|default:m.member_feature.feature_class|default:"—" }}</td>
+                <td>
+                  {% if m.geometry %}
+                    <span class="badge badge-success">{{ m.geometry.geom_type }}</span>
+                  {% else %}
+                    <span class="badge badge-danger">None</span>
+                  {% endif %}
+                </td>
+                <td>
+                  {% if "entrance" in m.member_feature.feature_class or "entrance" in m.role %}
+                    <span class="badge badge-success">Pedestrian Entrance</span>
+                  {% elif "stop" in m.role or "stop_position" in m.member_feature.feature_class %}
+                    <span class="badge badge-warning">Excluded Track Stop</span>
+                  {% else %}
+                    <span class="badge badge-info">Station Component</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endfor %}
+  </div>
+
+  <!-- 3. Ingestion Batches & Audit Reports -->
+  <div class="card">
+    <div class="card-title">3. Ingestion Batches & Checksum Verification</div>
+    <p style="font-size: 0.82rem; color: var(--ink-muted); margin-bottom: 16px;">
+      All source imports (OSM facility Overpass extractions and GHSL population GeoTIFF rasters) are tracked with cryptographic checksums and reconciliation scopes.
+    </p>
+
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Batch</th>
+          <th>Source Kind</th>
+          <th>Status</th>
+          <th>Retrieved At</th>
+          <th>Payload / Raster Checksum</th>
+          <th>Scope & Reconciliation</th>
+          <th>Verdict</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in audited_batches %}
+          <tr>
+            <td><strong>#{{ item.batch.pk }}</strong></td>
+            <td>
+              {% if item.batch.source_kind == "overpass" %}
+                <span class="badge badge-info">OSM Overpass</span>
+              {% elif item.batch.source_kind == "ghsl" %}
+                <span class="badge badge-success">GHSL Raster</span>
+              {% else %}
+                <span class="badge badge-info">{{ item.batch.source_kind }}</span>
+              {% endif %}
+            </td>
+            <td>
+              <span class="badge {% if item.batch.status == 'succeeded' %}badge-success{% elif item.batch.status == 'partial' %}badge-warning{% else %}badge-danger{% endif %}">
+                {{ item.batch.status }}
+              </span>
+            </td>
+            <td>{{ item.batch.retrieved_at|date:"Y-m-d H:i" }}</td>
+            <td>
+              {% if item.batch.source_kind == "overpass" %}
+                <code style="font-size: 0.72rem;">{{ item.batch.raw_payload_sha256|truncatechars:16 }}</code>
+                {% if item.report and item.report.raw_payload_sha256_match %}
+                  <span class="badge badge-success" style="font-size: 0.65rem;">SHA-256 Match</span>
+                {% endif %}
+              {% elif item.raster_info %}
+                <span style="font-size: 0.72rem; color: var(--ink-muted);">{{ item.raster_info.raster_file }}</span>
+              {% else %}
+                —
+              {% endif %}
+            </td>
+            <td>
+              {% if item.report %}
+                {% if item.report.modified_in_batch_count == 0 and item.report.unchanged_persisted_count > 0 %}
+                  <span class="badge badge-info" style="font-size: 0.7rem;">Idempotent / No Change</span>
+                  <span style="font-size: 0.75rem; color: var(--ink-muted);">({{ item.report.unchanged_persisted_count }} unchanged)</span>
+                {% else %}
+                  {{ item.report.persisted_features_count }} persisted
+                  ({{ item.report.modified_in_batch_count }} new/upd, {{ item.report.unchanged_persisted_count }} unchanged)
+                {% endif %}
+              {% elif item.raster_info %}
+                {{ item.raster_info.cells_created }} created, {{ item.raster_info.cells_unchanged }} unchanged
+                <span style="font-size: 0.75rem; color: var(--ink-muted);">({{ item.raster_info.total_population|floatformat:0 }} pop)</span>
+              {% else %}
+                {{ item.batch.feature_count }} records
+              {% endif %}
+            </td>
+            <td>
+              {% if item.report %}
+                <span class="badge {% if item.report.verdict_status == 'PASS' %}badge-success{% elif item.report.verdict_status == 'PASS_WITH_ADVISORIES' %}badge-warning{% else %}badge-danger{% endif %}">
+                  {{ item.report.verdict_status }}
+                </span>
+              {% elif item.batch.source_kind == "ghsl" and item.batch.status == "succeeded" %}
+                <span class="badge badge-success">RASTER_VERIFIED</span>
+              {% else %}
+                —
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

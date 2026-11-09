@@ -1,0 +1,127 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}GeoPulse — Urban Accessibility Platform{% endblock %}</title>
+
+  <!-- Offline & Local First Leaflet -->
+  <link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">
+  <link rel="stylesheet" href="{% static 'css/geopulse.css' %}">
+
+  <script src="{% static 'vendor/leaflet/leaflet.js' %}"></script>
+  {% block extra_head %}{% endblock %}
+</head>
+<body>
+  <!-- Slim Left Navigation Rail -->
+  <aside class="app-rail">
+    <div class="rail-brand">
+      <a href="{% url 'overview' %}" style="text-decoration:none;">
+        <div class="rail-logo">GP</div>
+      </a>
+    </div>
+
+    <nav class="rail-nav">
+      <a href="{% url 'overview' %}{% if study_area %}?study_area={{ study_area.slug }}{% endif %}" class="rail-link {% if nav_active == 'overview' %}active{% endif %}">
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/>
+        </svg>
+        Overview
+      </a>
+
+      <a href="{% url 'explore' %}{% if study_area %}?study_area={{ study_area.slug }}{% endif %}" class="rail-link {% if nav_active == 'explore' %}active{% endif %}">
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/>
+        </svg>
+        Explore
+      </a>
+
+      <a href="{% url 'analyze_new' %}{% if study_area %}?study_area={{ study_area.slug }}{% endif %}" class="rail-link {% if nav_active == 'analyze' %}active{% endif %}">
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+        </svg>
+        Analyze
+      </a>
+
+      <a href="{% url 'compare' %}" class="rail-link {% if nav_active == 'compare' %}active{% endif %}">
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/>
+        </svg>
+        Compare
+      </a>
+
+      <a href="{% url 'data_quality' %}{% if study_area %}?study_area={{ study_area.slug }}{% endif %}" class="rail-link {% if nav_active == 'data' %}active{% endif %}">
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+        </svg>
+        Quality
+      </a>
+
+      <a href="{% url 'profiles' %}" class="rail-link {% if nav_active == 'profiles' %}active{% endif %}">
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/>
+        </svg>
+        Profiles
+      </a>
+    </nav>
+  </aside>
+
+  <!-- App Main Content Area -->
+  <div class="app-main">
+    <!-- Top Command Bar -->
+    <header class="command-bar">
+      <div class="command-left">
+        <div class="study-area-picker">
+          <label for="studyAreaSelect">Study Area:</label>
+          <select id="studyAreaSelect" class="study-area-select" onchange="window.location.href='?study_area=' + this.value">
+            {% for sa in all_study_areas %}
+              <option value="{{ sa.slug }}" {% if study_area and sa.slug == study_area.slug %}selected{% endif %}>
+                {{ sa.name }}
+              </option>
+            {% empty %}
+              <option value="">No study areas available</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        {% if study_area %}
+          <span class="boundary-tag" title="Bounding query window, not official municipal boundaries">
+            <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+            Pilot Query Window
+          </span>
+        {% endif %}
+      </div>
+
+      <div class="command-right">
+        <div class="freshness-indicator">
+          <span class="pulse-dot"></span>
+          <span>Valhalla Pedestrian Active</span>
+        </div>
+
+        <a href="{% url 'analyze_new' %}{% if study_area %}?study_area={{ study_area.slug }}{% endif %}" class="btn-primary">
+          <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+          Run Analysis
+        </a>
+      </div>
+    </header>
+
+    <!-- Page Content Container -->
+    <main class="workspace-content {% block content_extra_class %}{% endblock %}">
+      {% if messages %}
+        <div style="margin-bottom: 16px;">
+          {% for message in messages %}
+            <div class="badge {% if message.tags == 'error' %}badge-danger{% else %}badge-success{% endif %}" style="padding: 8px 12px; font-size: 0.85rem; display: block; margin-bottom: 8px;">
+              {{ message }}
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+
+  {% block extra_scripts %}{% endblock %}
+</body>
+</html>

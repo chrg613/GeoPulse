@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+
+{% block title %}Run Analysis — GeoPulse{% endblock %}
+
+{% block content %}
+<div class="container-narrow">
+  <div class="page-header">
+    <h1 class="page-title">Configure & Execute Accessibility Run</h1>
+    <p class="page-subtitle">Calculate population-weighted cumulative pedestrian opportunity scores across street networks.</p>
+  </div>
+
+  <div class="alert-caveat">
+    <svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" style="flex-shrink:0;"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+    <div>
+      <strong>Methodology & Reproducibility Notice:</strong> Runs are persisted with a deterministic input fingerprint and source manifest. Routing travel times are derived from the local Valhalla pedestrian graph; unroutable origins remain null (never coerced to 0). Zero-population cells are preserved on the map but excluded from population denominators.
+    </div>
+  </div>
+
+  <form method="POST" id="analysisForm">
+    {% csrf_token %}
+
+    <!-- 1. Spatial Scope & Population Source -->
+    <div class="card">
+      <div class="card-title">1. Geographic Boundary & Population Raster</div>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+        <div>
+          <label style="font-size: 0.8rem; font-weight: 600; color: var(--ink-secondary); display: block; margin-bottom: 6px;">Study Area</label>
+          <select name="study_area_slug" class="study-area-select" style="width: 100%;">
+            {% for sa in all_study_areas %}
+              <option value="{{ sa.slug }}" {% if study_area and sa.slug == study_area.slug %}selected{% endif %}>
+                {{ sa.name }}
+              </option>
+            {% endfor %}
+          </select>
+          <span style="font-size: 0.72rem; color: var(--ink-muted); margin-top: 4px; display: block;">Pilot query window (bounding rectangle)</span>
+        </div>
+
+        <div>
+          <label style="font-size: 0.8rem; font-weight: 600; color: var(--ink-secondary); display: block; margin-bottom: 6px;">Population Dataset</label>
+          <select name="dataset_id" class="study-area-select" style="width: 100%;">
+            {% for ds in datasets %}
+              <option value="{{ ds.pk }}">
+                {{ ds.name }} [{{ ds.get_epoch_kind_display }}, {{ ds.reference_epoch }}]
+              </option>
+            {% empty %}
+              <option value="">No dataset loaded</option>
+            {% endfor %}
+          </select>
+          <span style="font-size: 0.72rem; color: var(--ink-muted); margin-top: 4px; display: block;">Native 100m Mollweide (EPSG:54009), JRC CC BY 4.0</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. Essential Categories -->
+    <div class="card">
+      <div class="card-title">2. Destination Categories & Weighting</div>
+      <p style="font-size: 0.82rem; color: var(--ink-muted); margin-bottom: 16px;">
+        Assign non-negative weights to each category. Weights are automatically normalized to sum to 1.0. Unmapped categories are safely marked not calculable.
+      </p>
+
+      <div style="display: flex; flex-direction: column; gap: 12px;">
+        <div style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: var(--surface-subtle); border-radius: 6px;">
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <input type="checkbox" name="categories" value="parks" checked id="cat_parks" style="accent-color: #0D9488;">
+            <label for="cat_parks" style="font-weight: 600; font-size: 0.88rem; cursor: pointer;">Parks & Recreation Grounds</label>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span style="font-size: 0.78rem; color: var(--ink-muted);">Weight:</span>
+            <input type="number" step="0.1" min="0" max="10" name="weight_parks" value="1.0" style="width: 70px; padding: 4px 8px; border: 1px solid var(--surface-border); border-radius: 4px; text-align: right;">
+          </div>
+        </div>
+
+        <div style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: var(--surface-subtle); border-radius: 6px;">
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <input type="checkbox" name="categories" value="transit" checked id="cat_transit" style="accent-color: #0D9488;">
+            <label for="cat_transit" style="font-weight: 600; font-size: 0.88rem; cursor: pointer;">Public Transit (Logical Stations & Bus Stops)</label>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span style="font-size: 0.78rem; color: var(--ink-muted);">Weight:</span>
+            <input type="number" step="0.1" min="0" max="10" name="weight_transit" value="1.0" style="width: 70px; padding: 4px 8px; border: 1px solid var(--surface-border); border-radius: 4px; text-align: right;">
+          </div>
+        </div>
+
+        <div style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: var(--surface-subtle); border-radius: 6px;">
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <input type="checkbox" name="categories" value="education" checked id="cat_education" style="accent-color: #0D9488;">
+            <label for="cat_education" style="font-weight: 600; font-size: 0.88rem; cursor: pointer;">Education (Schools & Colleges)</label>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span style="font-size: 0.78rem; color: var(--ink-muted);">Weight:</span>
+            <input type="number" step="0.1" min="0" max="10" name="weight_education" value="1.0" style="width: 70px; padding: 4px 8px; border: 1px solid var(--surface-border); border-radius: 4px; text-align: right;">
+          </div>
+        </div>
+
+        <div style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: var(--surface-subtle); border-radius: 6px;">
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <input type="checkbox" name="categories" value="healthcare" checked id="cat_healthcare" style="accent-color: #0D9488;">
+            <label for="cat_healthcare" style="font-weight: 600; font-size: 0.88rem; cursor: pointer;">Healthcare (Hospitals & Clinics)</label>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span style="font-size: 0.78rem; color: var(--ink-muted);">Weight:</span>
+            <input type="number" step="0.1" min="0" max="10" name="weight_healthcare" value="1.0" style="width: 70px; padding: 4px 8px; border: 1px solid var(--surface-border); border-radius: 4px; text-align: right;">
+          </div>
+        </div>
+
+        <div style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: var(--surface-subtle); border-radius: 6px;">
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <input type="checkbox" name="categories" value="civic" checked id="cat_civic" style="accent-color: #0D9488;">
+            <label for="cat_civic" style="font-weight: 600; font-size: 0.88rem; cursor: pointer;">Civic (Community Centres & Govt)</label>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span style="font-size: 0.78rem; color: var(--ink-muted);">Weight:</span>
+            <input type="number" step="0.1" min="0" max="10" name="weight_civic" value="1.0" style="width: 70px; padding: 4px 8px; border: 1px solid var(--surface-border); border-radius: 4px; text-align: right;">
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. Travel Time Thresholds -->
+    <div class="card">
+      <div class="card-title">3. Travel Time Thresholds</div>
+      <p style="font-size: 0.82rem; color: var(--ink-muted); margin-bottom: 12px;">
+        Default cumulative opportunities are calculated at 5, 10, and 15 walking minutes.
+      </p>
+      <input type="text" name="thresholds" value="5,10,15" style="padding: 8px 12px; border: 1px solid var(--surface-border); border-radius: 6px; width: 240px; font-weight: 600;">
+      <span style="font-size: 0.75rem; color: var(--ink-muted); margin-left: 10px;">Minutes (comma-separated, nested)</span>
+    </div>
+
+    <!-- Submit CTA -->
+    <div style="display: flex; justify-content: flex-end; gap: 12px; margin-bottom: 32px;">
+      <a href="{% url 'overview' %}" class="btn-secondary">Cancel</a>
+      <button type="submit" class="btn-primary" id="startBtn" style="padding: 10px 24px; font-size: 0.95rem;">
+        Start Accessibility Analysis
+      </button>
+    </div>
+  </form>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.getElementById("analysisForm").addEventListener("submit", function () {
+  const btn = document.getElementById("startBtn");
+  btn.disabled = true;
+  btn.innerHTML = `<span class="pulse-dot" style="display:inline-block; margin-right:8px;"></span> Computing Pedestrian Matrices...`;
+});
+</script>
+{% endblock %}

@@ -86,7 +86,11 @@ class OSMFeature(models.Model):
     )
     name = models.CharField(max_length=240, blank=True)
     tags = models.JSONField(default=dict, blank=True)
-    geometry = models.GeometryField(srid=4326)
+    geometry = models.GeometryField(srid=4326, null=True, blank=True)
+    # Field semantics:
+    # - source_batch: FK to the ImportBatch that created or last modified the feature.
+    # - first_seen_at: Timestamp of the import run when the feature was first ingested.
+    # - last_seen_at: Timestamp of the import run when the feature's data was last changed.
     source_batch = models.ForeignKey(
         ImportBatch,
         null=True,
@@ -109,3 +113,53 @@ class OSMFeature(models.Model):
     def __str__(self) -> str:
         label = self.name or f"{self.osm_type}/{self.osm_id}"
         return f"{label} [{self.category}]"
+
+    @property
+    def access_level(self) -> str:
+        """Independently interpreted access restriction derived from raw tags."""
+        from apps.geography.ingestion.classifier import interpret_access
+
+        return interpret_access(self.tags)
+
+
+class OSMRelationMember(models.Model):
+    relation = models.ForeignKey(
+        OSMFeature,
+        on_delete=models.CASCADE,
+        related_name="members",
+    )
+    member_type = models.CharField(
+        max_length=8, choices=OSMFeature.OSMType.choices
+    )
+    member_ref = models.PositiveBigIntegerField()
+    role = models.CharField(max_length=255, blank=True)
+    sequence = models.PositiveIntegerField()
+    geometry = models.GeometryField(srid=4326, null=True, blank=True)
+    member_tags = models.JSONField(default=dict, blank=True)
+    member_feature = models.ForeignKey(
+        OSMFeature,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="relation_memberships",
+    )
+
+    class Meta:
+        ordering = ["relation", "sequence"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["relation", "sequence"],
+                name="unique_relation_member_sequence",
+            )
+        ]
+        indexes = [
+            models.Index(
+                fields=["member_type", "member_ref"],
+                name="rel_member_ref_idx",
+            ),
+            GistIndex(fields=["geometry"], name="rel_member_geom_gist_idx"),
+        ]
+
+    def __str__(self) -> str:
+        role_desc = f" ({self.role})" if self.role else ""
+        return f"{self.relation.osm_id} -> {self.member_type}/{self.member_ref}#{self.sequence}{role_desc}"

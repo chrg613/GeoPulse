@@ -34,11 +34,51 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-geopulse-local-password}
       POSTGRES_HOST: db
       POSTGRES_PORT: 5432
+      # Set VALHALLA_BASE_URL so the web container can reach the routing service
+      # when started with --profile routing.
+      VALHALLA_BASE_URL: ${VALHALLA_BASE_URL:-http://valhalla:8002}
     ports:
       - "8000:8000"
     depends_on:
       db:
         condition: service_healthy
+    volumes:
+      - .:/app
+
+  # ---------------------------------------------------------------------------
+  # Valhalla pedestrian routing engine (optional — start with --profile routing)
+  #
+  # First-time setup:
+  #   1. Crop a regional OSM PBF extract to the buffered study-area extent:
+  #        (see docs/ROUTING_SETUP.md for full instructions)
+  #   2. Place the cropped PBF in data/valhalla/custom_files/ (e.g. noida-pilot.osm.pbf)
+  #   3. Start the service:
+  #        docker compose --profile routing up -d valhalla
+  #      The GIS-OPS Valhalla container automatically compiles routing tiles
+  #      and configuration into /custom_files/valhalla_tiles.tar on first startup.
+  #   4. Verify:
+  #        curl http://localhost:8002/status
+  # ---------------------------------------------------------------------------
+  valhalla:
+    image: ghcr.io/gis-ops/docker-valhalla/valhalla:latest
+    profiles:
+      - routing
+    restart: unless-stopped
+    ports:
+      - "${VALHALLA_PORT:-8002}:8002"
+    volumes:
+      # Holds the cropped PBF extract, valhalla.json, and the generated tiles archive.
+      - ./data/valhalla/custom_files:/custom_files
+    environment:
+      # Load pre-built tiles from valhalla_tiles.tar once available without rebuilding on every startup.
+      use_tiles_ignore_pbf: "True"
+    healthcheck:
+      # /status returns {"tileset_last_modified": <epoch>} when routing tiles are ready.
+      test: ["CMD-SHELL", "curl -sf http://localhost:8002/status || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
 
 volumes:
   postgis_data:

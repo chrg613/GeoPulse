@@ -16,6 +16,9 @@ data/raw/
 data/processed/
 data/tiles/
 data/exports/
+# Valhalla routing tiles and PBF extracts (large binary files — build locally)
+data/valhalla/tiles/
+data/valhalla/custom_files/
 *.mbtiles
 *.pbf
 *.osm

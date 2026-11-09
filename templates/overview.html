@@ -1,0 +1,213 @@
+{% extends "base.html" %}
+
+{% block title %}Overview — GeoPulse Urban Accessibility{% endblock %}
+
+{% block content %}
+<div class="container-narrow">
+  <div class="page-header">
+    <h1 class="page-title">{{ study_area.name|default:"GeoPulse Urban Observatory" }}</h1>
+    <p class="page-subtitle">Pedestrian network reachability and population-weighted cumulative opportunity analytics.</p>
+  </div>
+
+  <div class="alert-caveat">
+    <svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" style="flex-shrink:0;"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+    <div>
+      <strong>Pilot Query Envelope Disclosure:</strong> The study area boundary is a rectangular pilot query window (28.61–28.63°N, 77.36–77.38°E), <em>not an official administrative municipal boundary</em>. Population counts are modelled projections from JRC GHS-POP R2023A (2025 epoch, 100m native resolution, CC BY 4.0), not an observed census total.
+    </div>
+  </div>
+
+  <!-- KPI Grid -->
+  <div class="kpi-grid">
+    <div class="kpi-card">
+      <span class="kpi-label">Eligible Population</span>
+      <span class="kpi-value">{{ total_population|floatformat:0 }}</span>
+      <span class="kpi-subtext">{{ populated_cells }} populated cells (of {{ total_cells }} total; {{ zero_pop_cells }} zero-pop cells)</span>
+    </div>
+
+    <div class="kpi-card">
+      <span class="kpi-label">Essential Facilities</span>
+      <div style="display: flex; align-items: baseline; gap: 8px;">
+        <span class="kpi-value">{{ analysis_destinations_count }}</span>
+        <span style="font-size: 0.82rem; color: var(--ink-muted); font-weight: 500;">destinations</span>
+      </div>
+      <span class="kpi-subtext">{{ raw_feature_count }} raw OSM features (67 direct + 2 stop-area relations)</span>
+    </div>
+
+    <div class="kpi-card">
+      <span class="kpi-label">15m Walking Coverage</span>
+      <span class="kpi-value">
+        {% if latest_run and latest_run.summary_metrics.categories.parks %}
+          {{ latest_run.summary_metrics.categories.parks.cumulative_coverage.15.coverage_pct|default:"—" }}%
+        {% else %}
+          —
+        {% endif %}
+      </span>
+      <span class="kpi-subtext">
+        {% if latest_run %}Parks coverage in Run #{{ latest_run.pk }}{% else %}No analysis completed{% endif %}
+      </span>
+    </div>
+
+    <div class="kpi-card">
+      <span class="kpi-label">Data Quality Verdict</span>
+      <span class="kpi-value" style="font-size: 1.25rem;">
+        {% if audit_report %}
+          <span class="badge {% if audit_report.verdict_status == 'PASS' %}badge-success{% elif audit_report.verdict_status == 'PASS_WITH_ADVISORIES' %}badge-warning{% else %}badge-danger{% endif %}">
+            {{ audit_report.verdict_status }}
+          </span>
+        {% else %}
+          <span class="badge badge-info">UNAUDITED</span>
+        {% endif %}
+      </span>
+      <span class="kpi-subtext">Batch #{{ latest_batch.pk|default:"—" }}</span>
+    </div>
+  </div>
+
+  <div class="alert-caveat" style="background-color: #F8FAFC; border-color: #CBD5E1; color: #475569; margin-bottom: 24px; font-size: 0.8rem;">
+    <strong>Count Semantics Reconciliation:</strong> The database holds <strong>69 raw OpenStreetMap feature records</strong> (30 nodes, 37 ways, 2 relations) and 12 relation member records. For pedestrian routing, the 2 metro station relations aggregate their 10 constituent entrance/platform members into <strong>2 logical station destinations</strong>, preventing entrance multi-counting. Along with 15 bus stops, 34 parks, 5 schools, 4 civic offices, and 1 hospital, this yields exactly <strong>61 evaluated routing destinations</strong>.
+  </div>
+
+  <!-- Map Preview Card -->
+  <div class="card" style="padding: 0; overflow: hidden;">
+    <div style="padding: 16px 20px; border-bottom: 1px solid var(--surface-border); display: flex; justify-content: space-between; align-items: center;">
+      <div>
+        <h2 style="font-size: 1.05rem; font-weight: 700;">Spatial Network & Facilities Preview</h2>
+        <p style="font-size: 0.78rem; color: var(--ink-muted);">Study area extent with mapped facilities and station entrances</p>
+      </div>
+      <a href="{% url 'explore' %}{% if study_area %}?study_area={{ study_area.slug }}{% endif %}" class="btn-secondary" style="font-size: 0.78rem;">
+        Open Interactive Explorer →
+      </a>
+    </div>
+    <div id="overviewMap" style="height: 360px; width: 100%; background: #E2E8F0;"></div>
+  </div>
+
+  <!-- Recent Analysis Runs Table -->
+  <div class="card">
+    <div class="card-title">
+      <span>Recent Accessibility Runs</span>
+      <a href="{% url 'analyze_new' %}{% if study_area %}?study_area={{ study_area.slug }}{% endif %}" class="btn-primary" style="font-size: 0.75rem;">
+        + New Analysis
+      </a>
+    </div>
+
+    {% if recent_runs %}
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Run ID</th>
+            <th>Status</th>
+            <th>Started At</th>
+            <th>Duration</th>
+            <th>Eligible Pop</th>
+            <th>15m Mean Score</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in recent_runs %}
+            <tr>
+              <td><strong>#{{ r.pk }}</strong></td>
+              <td>
+                <span class="badge {% if r.status == 'succeeded' %}badge-success{% elif r.status == 'failed' %}badge-danger{% else %}badge-info{% endif %}">
+                  {{ r.status }}
+                </span>
+              </td>
+              <td>{{ r.started_at|date:"Y-m-d H:i" }}</td>
+              <td>{{ r.duration_seconds|default:"—" }}s</td>
+              <td>{{ r.summary_metrics.eligible_population|default:"—"|floatformat:0 }}</td>
+              <td>
+                {% if r.summary_metrics.composite_scores.mean_score_15 %}
+                  {{ r.summary_metrics.composite_scores.mean_score_15|floatformat:1 }} / 100
+                {% else %}
+                  —
+                {% endif %}
+              </td>
+              <td>
+                <a href="{% url 'analysis_results' run_id=r.pk %}" class="btn-secondary" style="padding: 4px 8px; font-size: 0.72rem;">
+                  View Results
+                </a>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <div style="text-align: center; padding: 36px 16px; color: var(--ink-muted);">
+        <p style="font-size: 0.95rem; font-weight: 600;">No accessibility analyses recorded yet for this study area.</p>
+        <p style="font-size: 0.82rem; margin-top: 4px;">Run your first pedestrian accessibility calculation using the button above.</p>
+      </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  const mapElem = document.getElementById("overviewMap");
+  if (!mapElem) return;
+
+  const map = L.map("overviewMap", {
+    scrollWheelZoom: false,
+  });
+
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: "© OpenStreetMap contributors"
+  }).addTo(map);
+
+  {% if study_area and study_area.boundary %}
+    const boundaryGeo = {{ study_area.boundary.geojson|safe }};
+    const boundaryLayer = L.geoJSON(boundaryGeo, {
+      style: {
+        color: "#0D9488",
+        weight: 2.5,
+        dashArray: "4, 4",
+        fillColor: "#0D9488",
+        fillOpacity: 0.05
+      }
+    }).addTo(map);
+    map.fitBounds(boundaryLayer.getBounds(), { padding: [20, 20] });
+  {% else %}
+    map.setView([28.62, 77.37], 14);
+  {% endif %}
+
+  // Load facilities preview
+  {% if study_area %}
+    fetch("/api/v1/study-areas/{{ study_area.slug }}/features/?limit=200")
+      .then(res => res.json())
+      .then(data => {
+        if (!data.features) return;
+        const catColors = {
+          parks: "#10B981",
+          transit: "#8B5CF6",
+          education: "#3B82F6",
+          healthcare: "#EF4444",
+          civic: "#F59E0B"
+        };
+        L.geoJSON(data, {
+          pointToLayer: function (feature, latlng) {
+            const cat = feature.properties.category;
+            const col = catColors[cat] || "#64748B";
+            return L.circleMarker(latlng, {
+              radius: 5,
+              fillColor: col,
+              color: "#FFFFFF",
+              weight: 1.5,
+              opacity: 1,
+              fillOpacity: 0.85
+            });
+          },
+          onEachFeature: function (feature, layer) {
+            layer.bindPopup(
+              "<strong>" + (feature.properties.name || "Facility") + "</strong><br>" +
+              "Category: " + feature.properties.category + "<br>" +
+              "OSM: " + feature.properties.osm_type + "/" + feature.properties.osm_id
+            );
+          }
+        }).addTo(map);
+      })
+      .catch(err => console.error("Could not load preview features:", err));
+  {% endif %}
+});
+</script>
+{% endblock %}
