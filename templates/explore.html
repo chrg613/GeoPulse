@@ -1,95 +1,365 @@
 {% extends "base.html" %}
 
-{% block title %}Explore — GeoPulse Urban Observatory{% endblock %}
+{% block title %}Interactive Explorer — GeoPulse Urban Observatory{% endblock %}
 {% block content_extra_class %}no-padding{% endblock %}
 
 {% block content %}
-<div class="map-container-full">
+<div class="explorer-workspace">
+  {% csrf_token %}
+
+  <!-- Map Canvas -->
   <div id="map"></div>
 
-  <!-- Layer Controls Floating Panel -->
-  <div class="map-overlay-panel">
-    <div class="panel-title">Map Layers</div>
+  <!-- Toggle Button when Panel is Collapsed -->
+  <button id="btnOpenControls" class="controls-panel-toggle-btn" style="display: none;" onclick="toggleControlsPanel(true)" title="Open Layer Controls">
+    <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h7"/>
+    </svg>
+    <span>Map Controls</span>
+  </button>
 
-    <div style="margin-bottom: 12px;">
-      <div style="font-size: 0.72rem; font-weight: 700; color: var(--ink-muted); text-transform: uppercase; margin-bottom: 6px;">Facility Categories</div>
-      <div class="layer-toggle-group">
-        <label class="layer-toggle-item">
-          <input type="checkbox" id="layerParks" checked onchange="toggleFacilityLayer('parks', this.checked)">
-          <span class="color-dot" style="background: var(--cat-parks);"></span>
-          <span>Parks & Recreation</span>
-        </label>
-        <label class="layer-toggle-item">
-          <input type="checkbox" id="layerTransit" checked onchange="toggleFacilityLayer('transit', this.checked)">
-          <span class="color-dot" style="background: var(--cat-transit);"></span>
-          <span>Transit & Stations</span>
-        </label>
-        <label class="layer-toggle-item">
-          <input type="checkbox" id="layerEducation" checked onchange="toggleFacilityLayer('education', this.checked)">
-          <span class="color-dot" style="background: var(--cat-education);"></span>
-          <span>Education</span>
-        </label>
-        <label class="layer-toggle-item">
-          <input type="checkbox" id="layerHealthcare" checked onchange="toggleFacilityLayer('healthcare', this.checked)">
-          <span class="color-dot" style="background: var(--cat-healthcare);"></span>
-          <span>Healthcare</span>
-        </label>
-        <label class="layer-toggle-item">
-          <input type="checkbox" id="layerCivic" checked onchange="toggleFacilityLayer('civic', this.checked)">
-          <span class="color-dot" style="background: var(--cat-civic);"></span>
-          <span>Civic & Government</span>
-        </label>
+  <!-- 1. Left Controls & Layer Panel -->
+  <div id="controlsPanel" class="explorer-controls-panel">
+    <div class="panel-header">
+      <div class="panel-header-title">
+        <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" style="color: var(--teal-600);">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/>
+        </svg>
+        <span>GIS Explorer</span>
       </div>
+      <button class="panel-close-btn" onclick="toggleControlsPanel(false)" title="Collapse Panel">
+        <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+        </svg>
+      </button>
     </div>
 
-    <hr style="border: none; border-top: 1px solid var(--surface-border); margin: 10px 0;">
+    <div class="panel-body">
+      <!-- Search Box -->
+      <div class="control-section">
+        <div class="control-section-header">
+          <span>Find Feature</span>
+          <span id="searchMatchCount" style="font-size: 0.68rem; color: var(--ink-muted);"></span>
+        </div>
+        <div class="search-input-wrap">
+          <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+          </svg>
+          <input type="text" id="featureSearchInput" class="search-input" placeholder="Search by name or OSM ID..." oninput="handleFeatureSearch(this.value)">
+          <button id="searchClearBtn" class="search-clear-btn" onclick="clearFeatureSearch()" title="Clear">✕</button>
+        </div>
+        <div id="searchNoResults" class="search-no-results">
+          No features match "<span id="searchQueryText"></span>" in loaded data.
+        </div>
+      </div>
 
-    <div>
-      <div style="font-size: 0.72rem; font-weight: 700; color: var(--ink-muted); text-transform: uppercase; margin-bottom: 6px;">Thematic Analysis Layer</div>
-      <select id="metricSelect" class="study-area-select" style="width: 100%; font-size: 0.78rem;" onchange="updateAnalysisLayer(this.value)">
-        <option value="none">No Choropleth (Basemap Only)</option>
-        <option value="population">Population Density (GHS-POP 2025)</option>
-        {% if selected_run %}
-          <option value="score_15" selected>15-Minute Composite Score (Run #{{ selected_run.pk }})</option>
-          <option value="score_10">10-Minute Composite Score (Run #{{ selected_run.pk }})</option>
-          <option value="score_5">5-Minute Composite Score (Run #{{ selected_run.pk }})</option>
-          <option value="parks">Parks Travel Time (Minutes)</option>
-          <option value="transit">Transit Travel Time (Minutes)</option>
-          <option value="healthcare">Healthcare Travel Time (Minutes)</option>
-        {% endif %}
-      </select>
-    </div>
+      <!-- Layer Manager -->
+      <div class="control-section">
+        <div class="control-section-header">
+          <span>Map Layers</span>
+        </div>
+        <div class="layer-list">
+          <label class="layer-row">
+            <div class="layer-row-left">
+              <input type="checkbox" id="toggleBoundary" checked onchange="toggleLayer('boundary', this.checked)">
+              <span style="display:inline-block; width:12px; height:0; border-top: 2px dashed #0D9488;"></span>
+              <span>Study Area Boundary</span>
+            </div>
+          </label>
+          <label class="layer-row">
+            <div class="layer-row-left">
+              <input type="checkbox" id="toggleFacilities" checked onchange="toggleLayer('facilities', this.checked)">
+              <span class="color-dot" style="background: #0D9488;"></span>
+              <span>Facilities (Destinations)</span>
+            </div>
+            <span id="badgeDestinationsCount" class="layer-count-badge">0</span>
+          </label>
+          <label class="layer-row">
+            <div class="layer-row-left">
+              <input type="checkbox" id="toggleTransitStations" checked onchange="toggleLayer('transitStations', this.checked)">
+              <span class="color-dot" style="background: #8B5CF6; border: 1.5px solid #FFFFFF;"></span>
+              <span>Transit: Metro Stations</span>
+            </div>
+            <span id="badgeStationsCount" class="layer-count-badge">0</span>
+          </label>
+          <label class="layer-row">
+            <div class="layer-row-left">
+              <input type="checkbox" id="toggleTransitEntrances" onchange="toggleLayer('transitEntrances', this.checked)">
+              <span style="display:inline-block; width:8px; height:8px; background: #06B6D4; transform: rotate(45deg);"></span>
+              <span>Transit: Station Entrances</span>
+            </div>
+            <span id="badgeEntrancesCount" class="layer-count-badge">0</span>
+          </label>
+          <label class="layer-row">
+            <div class="layer-row-left">
+              <input type="checkbox" id="togglePopGrid" onchange="toggleLayer('populationGrid', this.checked)">
+              <span style="display:inline-block; width:10px; height:10px; background: #CBD5E1; border: 1px solid #64748B;"></span>
+              <span>Population Grid (100m)</span>
+            </div>
+            <span class="layer-count-badge">476</span>
+          </label>
+          <label class="layer-row">
+            <div class="layer-row-left">
+              <input type="checkbox" id="toggleAnalysisGrid" {% if selected_run %}checked{% endif %} onchange="toggleLayer('analysisGrid', this.checked)">
+              <span style="display:inline-block; width:10px; height:10px; background: #10B981; border: 1px solid #065F46;"></span>
+              <span>Analysis Results Grid</span>
+            </div>
+          </label>
+          <label class="layer-row">
+            <div class="layer-row-left">
+              <input type="checkbox" id="toggleIsochrones" checked onchange="toggleLayer('isochrones', this.checked)">
+              <span style="display:inline-block; width:10px; height:10px; background: rgba(22, 163, 74, 0.4); border: 1.5px solid #16A34A; border-radius: 2px;"></span>
+              <span>Pedestrian Isochrones</span>
+            </div>
+          </label>
+        </div>
+      </div>
 
-    {% if runs %}
-      <div style="margin-top: 10px; font-size: 0.72rem; color: var(--ink-muted);">
-        Using Analysis Run:
-        <select style="font-size: 0.72rem; padding: 2px 4px; border-radius: 4px; border: 1px solid var(--surface-border);" onchange="window.location.href='?study_area={{ study_area.slug }}&run_id=' + this.value">
-          {% for r in runs %}
-            <option value="{{ r.pk }}" {% if selected_run and r.pk == selected_run.pk %}selected{% endif %}>
-              Run #{{ r.pk }} ({{ r.completed_at|date:"M d, H:i" }})
-            </option>
-          {% endfor %}
+      <!-- Facility Category Filters -->
+      <div class="control-section">
+        <div class="control-section-header">
+          <span>Categories & Counts</span>
+          <span style="font-size: 0.65rem; color: var(--ink-muted);" title="Destinations vs Raw OSM elements">Dest / Raw</span>
+        </div>
+        <div class="layer-list">
+          <label class="layer-row">
+            <div class="layer-row-left">
+              <input type="checkbox" id="catFilterParks" checked onchange="toggleCategoryFilter('parks', this.checked)">
+              <span class="color-dot" style="background: var(--cat-parks);"></span>
+              <span>Parks & Recreation</span>
+            </div>
+            <span id="countParks" class="layer-count-badge">0</span>
+          </label>
+          <label class="layer-row">
+            <div class="layer-row-left">
+              <input type="checkbox" id="catFilterTransit" checked onchange="toggleCategoryFilter('transit', this.checked)">
+              <span class="color-dot" style="background: var(--cat-transit);"></span>
+              <span>Transit & Stations</span>
+            </div>
+            <span id="countTransit" class="layer-count-badge">0 / 0</span>
+          </label>
+          <label class="layer-row">
+            <div class="layer-row-left">
+              <input type="checkbox" id="catFilterEducation" checked onchange="toggleCategoryFilter('education', this.checked)">
+              <span class="color-dot" style="background: var(--cat-education);"></span>
+              <span>Education</span>
+            </div>
+            <span id="countEducation" class="layer-count-badge">0</span>
+          </label>
+          <label class="layer-row">
+            <div class="layer-row-left">
+              <input type="checkbox" id="catFilterHealthcare" checked onchange="toggleCategoryFilter('healthcare', this.checked)">
+              <span class="color-dot" style="background: var(--cat-healthcare);"></span>
+              <span>Healthcare</span>
+            </div>
+            <span id="countHealthcare" class="layer-count-badge">0</span>
+          </label>
+          <label class="layer-row">
+            <div class="layer-row-left">
+              <input type="checkbox" id="catFilterCivic" checked onchange="toggleCategoryFilter('civic', this.checked)">
+              <span class="color-dot" style="background: var(--cat-civic);"></span>
+              <span>Civic & Government</span>
+            </div>
+            <span id="countCivic" class="layer-count-badge">0</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Access Policy Filter -->
+      <div class="control-section">
+        <div class="control-section-header">
+          <span>Access Classification</span>
+        </div>
+        <select id="accessFilterSelect" class="search-input" style="padding: 5px 8px;" onchange="updateAccessFilter(this.value)">
+          <option value="all" selected>All Access Classifications</option>
+          <option value="public,permissive">Public & Permissive only</option>
+          <option value="unspecified">Unspecified Access only</option>
+          <option value="customers,private">Customers / Restricted only</option>
         </select>
+        <div style="font-size: 0.68rem; color: var(--ink-muted); margin-top: 2px;">
+          Preserves source tags without inferring public access when unspecified.
+        </div>
       </div>
-    {% endif %}
+
+      <!-- Thematic Analysis & Metric Selector -->
+      <div class="control-section">
+        <div class="control-section-header">
+          <span>Thematic Analysis Layer</span>
+        </div>
+        <select id="thematicMetricSelect" class="search-input" style="padding: 5px 8px;" onchange="updateThematicMetric(this.value)">
+          <option value="none">No Choropleth (Basemap Only)</option>
+          <option value="population">Population Density (GHS-POP 2025)</option>
+          {% if selected_run %}
+            <option value="score_15" selected>15-Min Composite Access Score (Run #{{ selected_run.pk }})</option>
+            <option value="score_10">10-Min Composite Access Score (Run #{{ selected_run.pk }})</option>
+            <option value="score_5">5-Min Composite Access Score (Run #{{ selected_run.pk }})</option>
+            <option value="parks">Parks Travel Time (Minutes)</option>
+            <option value="transit">Transit Travel Time (Minutes)</option>
+            <option value="healthcare">Healthcare Travel Time (Minutes)</option>
+            <option value="education">Education Travel Time (Minutes)</option>
+            <option value="civic">Civic Travel Time (Minutes)</option>
+          {% endif %}
+        </select>
+
+        {% if runs %}
+          <div style="margin-top: 6px; font-size: 0.72rem; color: var(--ink-muted); display: flex; align-items: center; justify-content: space-between;">
+            <span>Run:</span>
+            <select style="font-size: 0.72rem; padding: 2px 4px; border-radius: 4px; border: 1px solid var(--surface-border); max-width: 200px;" onchange="changeAnalysisRun(this.value)">
+              {% for r in runs %}
+                <option value="{{ r.pk }}" {% if selected_run and r.pk == selected_run.pk %}selected{% endif %}>
+                  Run #{{ r.pk }} ({{ r.completed_at|date:"M d, H:i" }})
+                </option>
+              {% endfor %}
+            </select>
+          </div>
+        {% endif %}
+      </div>
+
+      <!-- Interactive Isochrone Mode -->
+      <div class="control-section">
+        <div class="control-section-header">
+          <span>Pedestrian Isochrone</span>
+        </div>
+        <div style="font-size: 0.72rem; color: var(--ink-secondary); margin-bottom: 4px;">
+          Generate walking reachability contours using Valhalla pedestrian routing:
+        </div>
+        <div class="isochrone-duration-picker">
+          <div id="btnIso5" class="isochrone-pill" onclick="selectIsochroneMinutes(5)">5 min</div>
+          <div id="btnIso10" class="isochrone-pill" onclick="selectIsochroneMinutes(10)">10 min</div>
+          <div id="btnIso15" class="isochrone-pill selected" onclick="selectIsochroneMinutes(15)">15 min</div>
+        </div>
+        <button id="btnMapClickIso" class="btn-reset-view" style="margin-top: 6px;" onclick="toggleMapClickIsochroneMode()">
+          <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/>
+          </svg>
+          <span id="btnMapClickIsoText">Click Map to Route</span>
+        </button>
+        <button id="btnClearIso" class="btn-reset-view" style="display: none; color: #B91C1C;" onclick="clearIsochrones()">
+          Clear Active Isochrone
+        </button>
+      </div>
+
+      <!-- Reset View Button -->
+      <div style="margin-top: auto; padding-top: 10px;">
+        <button class="btn-reset-view" onclick="resetMapView()">
+          <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/>
+          </svg>
+          <span>Fit Study Area Bounds</span>
+        </button>
+      </div>
+    </div>
   </div>
 
-  <!-- Legend -->
-  <div id="mapLegend" class="map-legend-bottom">
-    <div id="legendTitle" style="font-weight: 700;">15-Minute Composite Access Score</div>
-    <div class="legend-bar">
-      <div class="legend-swatch" style="background: #E11D48;"></div>
-      <div class="legend-swatch" style="background: #EA580C;"></div>
-      <div class="legend-swatch" style="background: #D97706;"></div>
-      <div class="legend-swatch" style="background: #10B981;"></div>
-      <div class="legend-swatch" style="background: #0D9488;"></div>
+  <!-- 2. Feature & Cell Inspector Drawer -->
+  <div id="inspectorDrawer" class="explorer-inspector-drawer">
+    <div class="inspector-header">
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <span id="inspectorCategoryBadge" class="badge badge-info">Facility</span>
+        <span id="inspectorTypeLabel" style="font-size: 0.75rem; color: var(--ink-muted);"></span>
+      </div>
+      <button class="panel-close-btn" onclick="closeInspector()" title="Close Inspector">✕</button>
     </div>
-    <div class="legend-labels">
-      <span>0 (Low)</span>
-      <span>25</span>
-      <span>50</span>
-      <span>75</span>
-      <span>100 (High)</span>
+
+    <div class="inspector-body">
+      <!-- Title & Subtitle -->
+      <div>
+        <div id="inspectorTitle" class="inspector-title">Feature Name</div>
+        <div id="inspectorSubtitle" style="font-size: 0.74rem; color: var(--ink-muted); margin-top: 2px;"></div>
+      </div>
+
+      <!-- Core Attributes Table -->
+      <table class="attr-table">
+        <tbody id="inspectorAttrTableBody">
+          <!-- Populated dynamically -->
+        </tbody>
+      </table>
+
+      <!-- Logical Station Details Box (if station) -->
+      <div id="stationMembersBox" style="display: none; background: #FAF5FF; border: 1px solid #E9D5FF; border-radius: 8px; padding: 10px;">
+        <div style="font-weight: 700; color: #6B21A8; font-size: 0.76rem; margin-bottom: 6px; display: flex; align-items: center; justify-content: space-between;">
+          <span>Logical Metro Station Structure</span>
+          <span id="stationMembersSummary" style="font-size: 0.68rem; font-weight: normal; color: #7E22CE;"></span>
+        </div>
+        <div style="font-size: 0.72rem; color: #4C1D95; margin-bottom: 6px;">
+          Aggregated stop_area relation. Entrances are eligible pedestrian routing access points; track stops are excluded to prevent bias.
+        </div>
+        <div id="stationEntrancesList" style="display: flex; flex-direction: column; gap: 4px; max-height: 140px; overflow-y: auto;">
+          <!-- Populated dynamically -->
+        </div>
+        <div id="stationExcludedList" style="margin-top: 6px; font-size: 0.68rem; color: #6B21A8;">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+
+      <!-- Population & Analysis Results Box (if cell) -->
+      <div id="cellAnalysisBox" style="display: none; background: #F0FDF4; border: 1px solid #BBF7D0; border-radius: 8px; padding: 10px;">
+        <div style="font-weight: 700; color: #166534; font-size: 0.76rem; margin-bottom: 4px;">
+          Accessibility Analysis Result
+        </div>
+        <table class="attr-table" id="cellScoresTable">
+          <!-- Populated dynamically -->
+        </table>
+      </div>
+
+      <!-- Collapsible Raw Tags Table -->
+      <div id="rawTagsSection" class="tags-collapsible">
+        <div class="tags-summary" onclick="toggleTagsVisibility()">
+          <span id="tagsSummaryArrow">▶</span> Raw OSM Tags (<span id="tagsCount">0</span>)
+        </div>
+        <div id="tagsContent" class="tags-content" style="display: none;">
+          <table class="attr-table" style="font-size: 0.68rem;">
+            <tbody id="tagsTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Isochrone Generation Box -->
+      <div class="isochrone-box">
+        <div style="font-weight: 700; color: #166534; font-size: 0.76rem; display: flex; align-items: center; justify-content: space-between;">
+          <span>Pedestrian Walking Catchment</span>
+          <span style="font-size: 0.68rem; color: #15803D;">Valhalla Engine</span>
+        </div>
+        <div style="font-size: 0.72rem; color: #14532D;">
+          Compute real walking travel-time polygon from this location along the pedestrian path network.
+        </div>
+        <button id="btnComputeInspectorIso" class="btn-compute-iso" onclick="generateIsochroneFromSelected()">
+          <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+          </svg>
+          <span id="btnComputeInspectorIsoText">Generate 15-Min Isochrone</span>
+        </button>
+        <div id="isoStatusNotice" style="display: none; font-size: 0.7rem; color: #15803D; font-weight: 600;"></div>
+        <div style="font-size: 0.65rem; color: #4B5563; line-height: 1.25; margin-top: 2px;">
+          Network walking approximation based on OpenStreetMap pedestrian ways. Does not guarantee sidewalk quality or real-world walking safety.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. Floating Dynamic Legend -->
+  <div id="mapLegend" class="explorer-floating-legend">
+    <div id="legendTitle" style="font-weight: 700; color: var(--ink-primary); margin-bottom: 4px;">
+      15-Minute Composite Access Score
+    </div>
+    <div id="legendContent">
+      <div class="legend-bar">
+        <div class="legend-swatch" style="background: #E11D48;" title="0-20"></div>
+        <div class="legend-swatch" style="background: #EA580C;" title="20-40"></div>
+        <div class="legend-swatch" style="background: #D97706;" title="40-60"></div>
+        <div class="legend-swatch" style="background: #10B981;" title="60-80"></div>
+        <div class="legend-swatch" style="background: #0D9488;" title="80-100"></div>
+      </div>
+      <div class="legend-labels">
+        <span>0 (Low)</span>
+        <span>25</span>
+        <span>50</span>
+        <span>75</span>
+        <span>100 (High)</span>
+      </div>
+    </div>
+    <div id="legendFooter" style="font-size: 0.65rem; color: var(--ink-muted); margin-top: 6px;">
+      ODbL OpenStreetMap contributors | Valhalla Pedestrian
     </div>
   </div>
 </div>
@@ -97,97 +367,976 @@
 
 {% block extra_scripts %}
 <script>
-let map;
-let facilityLayers = {};
-let gridLayer = null;
-let currentMetric = "score_15";
+/**
+ * GeoPulse Phase 2B Interactive GIS Explorer
+ * Single Coherent State Model & Stacking Protocol
+ */
+
 const studySlug = "{{ study_area.slug }}";
-const runId = {% if selected_run %}{{ selected_run.pk }}{% else %}null{% endif %};
+const initialBounds = {% if bounds %}{{ bounds|safe }}{% else %}null{% endif %};
+const boundaryGeo = {% if boundary_geojson %}{{ boundary_geojson|safe }}{% else %}null{% endif %};
+let activeRunId = {% if selected_run %}{{ selected_run.pk }}{% else %}null{% endif %};
 
 const catColors = {
   parks: "#10B981",
   transit: "#8B5CF6",
   education: "#3B82F6",
   healthcare: "#EF4444",
-  civic: "#F59E0B"
+  civic: "#F59E0B",
+  transit_entrance: "#06B6D4"
 };
 
-document.addEventListener("DOMContentLoaded", function () {
-  map = L.map("map", { zoomControl: true });
+const explorerState = {
+  layers: {
+    boundary: true,
+    facilities: true,
+    transitStations: true,
+    transitEntrances: false,
+    populationGrid: false,
+    analysisGrid: activeRunId !== null,
+    isochrones: true
+  },
+  categories: {
+    parks: true,
+    transit: true,
+    education: true,
+    healthcare: true,
+    civic: true
+  },
+  accessFilter: "all",
+  thematicMetric: activeRunId ? "score_15" : "none",
+  isochroneMinutes: 15,
+  isMapClickIsoMode: false,
+  selectedEntity: null, // { type: 'facility'|'station'|'cell', data: ... }
+  allFeaturesList: [],  // Cache for search
+  mapClickMarker: null
+};
 
+let map;
+let boundaryLayer = null;
+let facilityLayers = {};
+let transitStationLayer = null;
+let transitEntranceLayer = null;
+let populationGridLayer = null;
+let analysisGridLayer = null;
+let isochroneLayer = null;
+let selectionHighlightMarker = null;
+
+document.addEventListener("DOMContentLoaded", function () {
+  initMap();
+  loadAllData();
+});
+
+function getCsrfToken() {
+  const el = document.querySelector('[name=csrfmiddlewaretoken]');
+  if (el) return el.value;
+  const match = document.cookie.match(/csrftoken=([^;]+)/);
+  return match ? match[1] : "";
+}
+
+function initMap() {
+  map = L.map("map", {
+    zoomControl: true,
+    preferCanvas: true
+  });
+
+  // Dedicated Leaflet Panes for strict vertical stacking order
+  map.createPane('gridPane');        // z-index 350 (basemap polygons)
+  map.getPane('gridPane').style.zIndex = 350;
+
+  map.createPane('isochronePane');   // z-index 400 (reachability polygons)
+  map.getPane('isochronePane').style.zIndex = 400;
+
+  map.createPane('boundaryPane');    // z-index 450 (study area boundary outline)
+  map.getPane('boundaryPane').style.zIndex = 450;
+
+  map.createPane('entrancesPane');   // z-index 500 (station access diamonds)
+  map.getPane('entrancesPane').style.zIndex = 500;
+
+  map.createPane('facilitiesPane');  // z-index 550 (facility & station circle markers)
+  map.getPane('facilitiesPane').style.zIndex = 550;
+
+  map.createPane('highlightPane');   // z-index 600 (selection ring)
+  map.getPane('highlightPane').style.zIndex = 600;
+
+  // Working CartoDB Positron / OSM basemap
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
-    attribution: "© OpenStreetMap contributors | Valhalla Routing"
+    attribution: "© OpenStreetMap contributors | Valhalla Pedestrian Routing"
   }).addTo(map);
 
-  {% if boundary_geojson %}
-    const boundaryGeo = {{ boundary_geojson|safe }};
-    const bLayer = L.geoJSON(boundaryGeo, {
+  // Scale bar
+  L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
+
+  // Boundary layer
+  if (boundaryGeo) {
+    boundaryLayer = L.geoJSON(boundaryGeo, {
+      pane: 'boundaryPane',
       style: {
         color: "#0D9488",
-        weight: 2,
-        dashArray: "4, 4",
+        weight: 2.5,
+        dashArray: "6, 4",
         fillColor: "transparent"
       }
     }).addTo(map);
-    map.fitBounds(bLayer.getBounds(), { padding: [30, 30] });
-  {% else %}
-    map.setView([28.62, 77.37], 14);
-  {% endif %}
 
-  // Load facilities
-  loadFacilities();
-
-  // Load initial analysis choropleth if run exists
-  if (runId) {
-    updateAnalysisLayer("score_15");
-  } else {
-    updateAnalysisLayer("none");
+    resetMapView();
+  } else if (initialBounds) {
+    map.fitBounds([
+      [initialBounds[1], initialBounds[0]],
+      [initialBounds[3], initialBounds[2]]
+    ], { padding: [30, 30] });
   }
-});
 
-function loadFacilities() {
-  ["parks", "transit", "education", "healthcare", "civic"].forEach(cat => {
-    fetch(`/api/v1/study-areas/${studySlug}/features/?category=${cat}&limit=300`)
-      .then(res => res.json())
-      .then(data => {
-        if (!data.features) return;
-        facilityLayers[cat] = L.geoJSON(data, {
-          pointToLayer: function (feature, latlng) {
-            return L.circleMarker(latlng, {
-              radius: cat === "transit" ? 6 : 5,
-              fillColor: catColors[cat],
-              color: "#FFFFFF",
-              weight: 1.5,
-              opacity: 1,
-              fillOpacity: 0.9
-            });
-          },
-          onEachFeature: function (feature, layer) {
-            const p = feature.properties;
-            layer.bindPopup(
-              `<div style="font-family: system-ui; font-size: 0.82rem;">` +
-              `<strong style="font-size: 0.9rem; color: #17212B;">${p.name || 'Facility'}</strong><br>` +
-              `<span style="color: #64748B;">Category:</span> ${p.category}<br>` +
-              `<span style="color: #64748B;">Class:</span> ${p.feature_class}<br>` +
-              `<span style="color: #64748B;">Access:</span> ${p.access_level}<br>` +
-              `<span style="color: #94A3B8; font-size: 0.72rem;">OSM: ${p.osm_type}/${p.osm_id}</span>` +
-              `</div>`
-            );
-          }
-        }).addTo(map);
-      });
+  // Interactive Map Click listener
+  map.on("click", function (e) {
+    if (explorerState.isMapClickIsoMode) {
+      handleMapClickIsochrone(e.latlng);
+    }
   });
 }
 
-function toggleFacilityLayer(cat, visible) {
-  if (!facilityLayers[cat]) return;
-  if (visible) {
-    map.addLayer(facilityLayers[cat]);
-  } else {
-    map.removeLayer(facilityLayers[cat]);
+function resetMapView() {
+  if (boundaryLayer) {
+    map.fitBounds(boundaryLayer.getBounds(), { padding: [35, 35] });
+  } else if (initialBounds) {
+    map.fitBounds([
+      [initialBounds[1], initialBounds[0]],
+      [initialBounds[3], initialBounds[2]]
+    ], { padding: [35, 35] });
   }
 }
+
+function toggleControlsPanel(open) {
+  const panel = document.getElementById("controlsPanel");
+  const btn = document.getElementById("btnOpenControls");
+  if (open) {
+    panel.classList.remove("collapsed");
+    btn.style.display = "none";
+  } else {
+    panel.classList.add("collapsed");
+    btn.style.display = "flex";
+  }
+  setTimeout(() => map.invalidateSize(), 260);
+}
+
+// ---------------------------------------------------------------------------
+// Data Loading & Layer Synchronization
+// ---------------------------------------------------------------------------
+
+function loadAllData() {
+  loadFacilitiesAndStations();
+  loadTransitEntrances();
+  if (explorerState.thematicMetric === "population") {
+    loadPopulationGrid();
+  } else if (explorerState.thematicMetric !== "none" && activeRunId) {
+    loadAnalysisGrid(explorerState.thematicMetric);
+  }
+  updateLegend();
+}
+
+function loadFacilitiesAndStations() {
+  // Clear existing facility layers
+  Object.values(facilityLayers).forEach(layer => map.removeLayer(layer));
+  facilityLayers = {};
+  if (transitStationLayer) {
+    map.removeLayer(transitStationLayer);
+    transitStationLayer = null;
+  }
+
+  let url = `/api/v1/study-areas/${studySlug}/features/?limit=1000`;
+  if (explorerState.accessFilter !== "all") {
+    url += `&access=${encodeURIComponent(explorerState.accessFilter)}`;
+  }
+
+  fetch(url)
+    .then(res => res.json())
+    .then(data => {
+      if (!data.features) return;
+      explorerState.allFeaturesList = data.features;
+
+      // Update counters in Layer Manager
+      const counts = data.metadata.category_counts || {};
+      document.getElementById("badgeDestinationsCount").innerText = data.metadata.destinations_count || data.features.length;
+
+      // Group features by category
+      const grouped = {};
+      const stationFeatures = [];
+
+      data.features.forEach(feat => {
+        const p = feat.properties;
+        if (p.is_logical_station) {
+          stationFeatures.push(feat);
+        } else {
+          const cat = p.category || "civic";
+          grouped[cat] = grouped[cat] || [];
+          grouped[cat].push(feat);
+        }
+      });
+
+      // Update UI counts
+      document.getElementById("countParks").innerText = (grouped["parks"] || []).length;
+      document.getElementById("countEducation").innerText = (grouped["education"] || []).length;
+      document.getElementById("countHealthcare").innerText = (grouped["healthcare"] || []).length;
+      document.getElementById("countCivic").innerText = (grouped["civic"] || []).length;
+
+      const transitStops = (grouped["transit"] || []).length;
+      const metroStations = stationFeatures.length;
+      document.getElementById("countTransit").innerText = `${metroStations} stn / ${transitStops} stop`;
+      document.getElementById("badgeStationsCount").innerText = metroStations;
+
+      // Create GeoJSON layer for each non-transit category
+      ["parks", "education", "healthcare", "civic"].forEach(cat => {
+        const feats = grouped[cat] || [];
+        facilityLayers[cat] = L.geoJSON({ type: "FeatureCollection", features: feats }, {
+          pane: 'facilitiesPane',
+          pointToLayer: function (feature, latlng) {
+            return L.circleMarker(latlng, {
+              radius: 5.5,
+              fillColor: catColors[cat] || "#64748B",
+              color: "#FFFFFF",
+              weight: 1.5,
+              opacity: 1,
+              fillOpacity: 0.95
+            });
+          },
+          onEachFeature: function (feature, layer) {
+            layer.on("click", function () {
+              inspectFeature(feature, layer.getLatLng());
+            });
+          }
+        });
+        if (explorerState.layers.facilities && explorerState.categories[cat]) {
+          facilityLayers[cat].addTo(map);
+        }
+      });
+
+      // Standalone bus stops
+      const busStops = grouped["transit"] || [];
+      facilityLayers["transit_stops"] = L.geoJSON({ type: "FeatureCollection", features: busStops }, {
+        pane: 'facilitiesPane',
+        pointToLayer: function (feature, latlng) {
+          return L.circleMarker(latlng, {
+            radius: 4.5,
+            fillColor: "#8B5CF6",
+            color: "#FFFFFF",
+            weight: 1,
+            opacity: 1,
+            fillOpacity: 0.85
+          });
+        },
+        onEachFeature: function (feature, layer) {
+          layer.on("click", function () {
+            inspectFeature(feature, layer.getLatLng());
+          });
+        }
+      });
+      if (explorerState.layers.facilities && explorerState.categories.transit) {
+        facilityLayers["transit_stops"].addTo(map);
+      }
+
+      // Logical Metro Stations layer
+      transitStationLayer = L.geoJSON({ type: "FeatureCollection", features: stationFeatures }, {
+        pane: 'facilitiesPane',
+        pointToLayer: function (feature, latlng) {
+          // Double-ring icon for logical metro stations
+          return L.circleMarker(latlng, {
+            radius: 8,
+            fillColor: "#7C3AED",
+            color: "#FFFFFF",
+            weight: 2.5,
+            opacity: 1,
+            fillOpacity: 0.95
+          });
+        },
+        onEachFeature: function (feature, layer) {
+          layer.on("click", function () {
+            inspectFeature(feature, layer.getLatLng());
+          });
+        }
+      });
+      if (explorerState.layers.transitStations && explorerState.categories.transit) {
+        transitStationLayer.addTo(map);
+      }
+    })
+    .catch(err => console.error("Error loading features:", err));
+}
+
+function loadTransitEntrances() {
+  if (transitEntranceLayer) {
+    map.removeLayer(transitEntranceLayer);
+    transitEntranceLayer = null;
+  }
+
+  fetch(`/api/v1/study-areas/${studySlug}/transit-entrances/`)
+    .then(res => res.json())
+    .then(data => {
+      if (!data.features) return;
+      document.getElementById("badgeEntrancesCount").innerText = data.features.length;
+
+      transitEntranceLayer = L.geoJSON(data, {
+        pane: 'entrancesPane',
+        pointToLayer: function (feature, latlng) {
+          // Diamond marker for station entrances
+          return L.circleMarker(latlng, {
+            radius: 4.5,
+            fillColor: "#06B6D4",
+            color: "#0E7490",
+            weight: 1.5,
+            opacity: 1,
+            fillOpacity: 0.9
+          });
+        },
+        onEachFeature: function (feature, layer) {
+          layer.on("click", function () {
+            inspectEntrance(feature, layer.getLatLng());
+          });
+        }
+      });
+
+      if (explorerState.layers.transitEntrances) {
+        transitEntranceLayer.addTo(map);
+      }
+    })
+    .catch(err => console.error("Error loading entrances:", err));
+}
+
+function loadPopulationGrid() {
+  if (populationGridLayer) {
+    map.removeLayer(populationGridLayer);
+    populationGridLayer = null;
+  }
+
+  fetch(`/api/v1/study-areas/${studySlug}/grid/?limit=1000`)
+    .then(res => res.json())
+    .then(data => {
+      if (!data.features) return;
+      populationGridLayer = L.geoJSON(data, {
+        pane: 'gridPane',
+        style: function (feat) {
+          return {
+            fillColor: getPopColor(feat.properties.population_count),
+            weight: 0.5,
+            opacity: 0.8,
+            color: "#64748B",
+            fillOpacity: 0.65
+          };
+        },
+        onEachFeature: function (feat, layer) {
+          layer.on("click", function () {
+            inspectGridCell(feat.id, feat.properties, layer.getBounds().getCenter());
+          });
+        }
+      });
+
+      if (explorerState.layers.populationGrid || explorerState.thematicMetric === "population") {
+        populationGridLayer.addTo(map);
+      }
+    });
+}
+
+function loadAnalysisGrid(metric) {
+  if (analysisGridLayer) {
+    map.removeLayer(analysisGridLayer);
+    analysisGridLayer = null;
+  }
+  if (!activeRunId) return;
+
+  fetch(`/api/v1/analysis-runs/${activeRunId}/cells/?metric=${metric}&limit=1000`)
+    .then(res => res.json())
+    .then(data => {
+      if (!data.features) return;
+      analysisGridLayer = L.geoJSON(data, {
+        pane: 'gridPane',
+        style: function (feat) {
+          const val = feat.properties.selected_metric_value;
+          return {
+            fillColor: metric.startsWith("score") ? getScoreColor(val) : getTravelTimeColor(val),
+            weight: 0.5,
+            opacity: 0.7,
+            color: "#475569",
+            fillOpacity: 0.6
+          };
+        },
+        onEachFeature: function (feat, layer) {
+          layer.on("click", function () {
+            inspectAnalysisCell(feat.id, feat.properties, layer.getBounds().getCenter());
+          });
+        }
+      });
+
+      if (explorerState.layers.analysisGrid && explorerState.thematicMetric !== "none" && explorerState.thematicMetric !== "population") {
+        analysisGridLayer.addTo(map);
+      }
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Layer & Filter Toggles
+// ---------------------------------------------------------------------------
+
+function toggleLayer(layerKey, visible) {
+  explorerState.layers[layerKey] = visible;
+
+  if (layerKey === 'boundary' && boundaryLayer) {
+    visible ? map.addLayer(boundaryLayer) : map.removeLayer(boundaryLayer);
+  } else if (layerKey === 'facilities') {
+    Object.keys(facilityLayers).forEach(cat => {
+      if (cat === "transit_stops") {
+        if (visible && explorerState.categories.transit) map.addLayer(facilityLayers[cat]);
+        else map.removeLayer(facilityLayers[cat]);
+      } else {
+        if (visible && explorerState.categories[cat]) map.addLayer(facilityLayers[cat]);
+        else map.removeLayer(facilityLayers[cat]);
+      }
+    });
+  } else if (layerKey === 'transitStations' && transitStationLayer) {
+    if (visible && explorerState.categories.transit) map.addLayer(transitStationLayer);
+    else map.removeLayer(transitStationLayer);
+  } else if (layerKey === 'transitEntrances' && transitEntranceLayer) {
+    visible ? map.addLayer(transitEntranceLayer) : map.removeLayer(transitEntranceLayer);
+  } else if (layerKey === 'populationGrid') {
+    if (visible) {
+      if (!populationGridLayer) loadPopulationGrid();
+      else map.addLayer(populationGridLayer);
+    } else if (populationGridLayer && explorerState.thematicMetric !== "population") {
+      map.removeLayer(populationGridLayer);
+    }
+  } else if (layerKey === 'analysisGrid') {
+    if (visible && activeRunId) {
+      if (!analysisGridLayer) loadAnalysisGrid(explorerState.thematicMetric);
+      else map.addLayer(analysisGridLayer);
+    } else if (analysisGridLayer) {
+      map.removeLayer(analysisGridLayer);
+    }
+  } else if (layerKey === 'isochrones' && isochroneLayer) {
+    visible ? map.addLayer(isochroneLayer) : map.removeLayer(isochroneLayer);
+  }
+}
+
+function toggleCategoryFilter(cat, visible) {
+  explorerState.categories[cat] = visible;
+
+  if (cat === 'transit') {
+    if (facilityLayers["transit_stops"]) {
+      if (visible && explorerState.layers.facilities) map.addLayer(facilityLayers["transit_stops"]);
+      else map.removeLayer(facilityLayers["transit_stops"]);
+    }
+    if (transitStationLayer) {
+      if (visible && explorerState.layers.transitStations) map.addLayer(transitStationLayer);
+      else map.removeLayer(transitStationLayer);
+    }
+  } else if (facilityLayers[cat]) {
+    if (visible && explorerState.layers.facilities) map.addLayer(facilityLayers[cat]);
+    else map.removeLayer(facilityLayers[cat]);
+  }
+}
+
+function updateAccessFilter(val) {
+  explorerState.accessFilter = val;
+  loadFacilitiesAndStations();
+}
+
+function updateThematicMetric(metric) {
+  explorerState.thematicMetric = metric;
+
+  if (populationGridLayer) map.removeLayer(populationGridLayer);
+  if (analysisGridLayer) map.removeLayer(analysisGridLayer);
+
+  if (metric === "none") {
+    document.getElementById("toggleAnalysisGrid").checked = false;
+    explorerState.layers.analysisGrid = false;
+  } else if (metric === "population") {
+    document.getElementById("togglePopGrid").checked = true;
+    explorerState.layers.populationGrid = true;
+    loadPopulationGrid();
+  } else {
+    document.getElementById("toggleAnalysisGrid").checked = true;
+    explorerState.layers.analysisGrid = true;
+    loadAnalysisGrid(metric);
+  }
+  updateLegend();
+}
+
+function changeAnalysisRun(newRunId) {
+  activeRunId = newRunId;
+  window.location.href = `?study_area=${studySlug}&run_id=${newRunId}`;
+}
+
+// ---------------------------------------------------------------------------
+// Feature Search
+// ---------------------------------------------------------------------------
+
+function handleFeatureSearch(query) {
+  const clearBtn = document.getElementById("searchClearBtn");
+  const noResults = document.getElementById("searchNoResults");
+  const matchCount = document.getElementById("searchMatchCount");
+  const q = query.trim().toLowerCase();
+
+  if (!q) {
+    clearBtn.style.display = "none";
+    noResults.style.display = "none";
+    matchCount.innerText = "";
+    return;
+  }
+  clearBtn.style.display = "block";
+
+  const matches = explorerState.allFeaturesList.filter(f => {
+    const name = (f.properties.name || "").toLowerCase();
+    const osmRef = `${f.properties.osm_type}/${f.properties.osm_id}`.toLowerCase();
+    const osmId = String(f.properties.osm_id);
+    return name.includes(q) || osmRef.includes(q) || osmId.includes(q);
+  });
+
+  if (matches.length === 0) {
+    noResults.style.display = "block";
+    document.getElementById("searchQueryText").innerText = query;
+    matchCount.innerText = "0 matches";
+  } else {
+    noResults.style.display = "none";
+    matchCount.innerText = `${matches.length} match${matches.length > 1 ? 'es' : ''}`;
+
+    // Fly to first match and inspect
+    const firstMatch = matches[0];
+    const coords = firstMatch.geometry.coordinates;
+    const latlng = L.latLng(coords[1], coords[0]);
+    map.flyTo(latlng, 17, { duration: 0.8 });
+    inspectFeature(firstMatch, latlng);
+  }
+}
+
+function clearFeatureSearch() {
+  const input = document.getElementById("featureSearchInput");
+  input.value = "";
+  handleFeatureSearch("");
+}
+
+// ---------------------------------------------------------------------------
+// Contextual Feature Inspector
+// ---------------------------------------------------------------------------
+
+function openInspector() {
+  const drawer = document.getElementById("inspectorDrawer");
+  drawer.classList.add("open");
+  setTimeout(() => map.invalidateSize(), 260);
+}
+
+function closeInspector() {
+  const drawer = document.getElementById("inspectorDrawer");
+  drawer.classList.remove("open");
+  if (selectionHighlightMarker) {
+    map.removeLayer(selectionHighlightMarker);
+    selectionHighlightMarker = null;
+  }
+  explorerState.selectedEntity = null;
+  setTimeout(() => map.invalidateSize(), 260);
+}
+
+function setHighlightMarker(latlng) {
+  if (selectionHighlightMarker) {
+    map.removeLayer(selectionHighlightMarker);
+  }
+  selectionHighlightMarker = L.circleMarker(latlng, {
+    pane: 'highlightPane',
+    radius: 12,
+    color: "#F59E0B",
+    weight: 3,
+    fillColor: "#FEF3C7",
+    fillOpacity: 0.4
+  }).addTo(map);
+}
+
+function inspectFeature(feature, latlng) {
+  setHighlightMarker(latlng);
+  explorerState.selectedEntity = {
+    type: feature.properties.is_logical_station ? "station" : "facility",
+    id: feature.id,
+    coordinates: [latlng.lng, latlng.lat],
+    feature: feature
+  };
+
+  const p = feature.properties;
+  document.getElementById("inspectorTitle").innerText = p.name || `Unnamed ${p.category}`;
+  document.getElementById("inspectorSubtitle").innerText = `${p.category.toUpperCase()} • ${p.feature_class}`;
+
+  const badge = document.getElementById("inspectorCategoryBadge");
+  badge.innerText = p.is_logical_station ? "Metro Station" : p.category;
+  badge.style.backgroundColor = catColors[p.category] || "#0D9488";
+  badge.style.color = "#FFFFFF";
+  document.getElementById("inspectorTypeLabel").innerText = `${p.osm_type}/${p.osm_id}`;
+
+  // Fetch full details from API
+  fetch(`/api/v1/study-areas/${studySlug}/features/${feature.id}/`)
+    .then(res => res.json())
+    .then(detail => {
+      renderFeatureAttributes(detail);
+    })
+    .catch(() => {
+      renderFeatureAttributes(p);
+    });
+
+  // Setup Isochrone Button
+  document.getElementById("btnComputeInspectorIsoText").innerText = `Generate ${explorerState.isochroneMinutes}-Min Isochrone`;
+  document.getElementById("stationMembersBox").style.display = "none";
+  document.getElementById("cellAnalysisBox").style.display = "none";
+  document.getElementById("rawTagsSection").style.display = "block";
+
+  openInspector();
+}
+
+function inspectEntrance(feature, latlng) {
+  setHighlightMarker(latlng);
+  const p = feature.properties;
+  explorerState.selectedEntity = {
+    type: "entrance",
+    id: feature.id,
+    coordinates: [latlng.lng, latlng.lat],
+    feature: feature
+  };
+
+  document.getElementById("inspectorTitle").innerText = p.name;
+  document.getElementById("inspectorSubtitle").innerText = `Pedestrian Access • ${p.station_name}`;
+  const badge = document.getElementById("inspectorCategoryBadge");
+  badge.innerText = "Station Gate";
+  badge.style.backgroundColor = "#06B6D4";
+  badge.style.color = "#FFFFFF";
+  document.getElementById("inspectorTypeLabel").innerText = `${p.osm_type}/${p.osm_id}`;
+
+  const tbody = document.getElementById("inspectorAttrTableBody");
+  tbody.innerHTML = `
+    <tr><td class="attr-key">Parent Station</td><td class="attr-val">${p.station_name}</td></tr>
+    <tr><td class="attr-key">Entrance Role</td><td class="attr-val">${p.role || 'pedestrian entrance'}</td></tr>
+    <tr><td class="attr-key">Candidate Type</td><td class="attr-val">${p.candidate_type}</td></tr>
+    <tr><td class="attr-key">OSM Identifier</td><td class="attr-val">${p.osm_type}/${p.osm_id}</td></tr>
+    <tr><td class="attr-key">Coordinates</td><td class="attr-val">${latlng.lng.toFixed(5)}, ${latlng.lat.toFixed(5)}</td></tr>
+  `;
+
+  document.getElementById("stationMembersBox").style.display = "none";
+  document.getElementById("cellAnalysisBox").style.display = "none";
+  document.getElementById("rawTagsSection").style.display = "none";
+  document.getElementById("btnComputeInspectorIsoText").innerText = `Generate ${explorerState.isochroneMinutes}-Min Isochrone`;
+
+  openInspector();
+}
+
+function renderFeatureAttributes(detail) {
+  const tbody = document.getElementById("inspectorAttrTableBody");
+  tbody.innerHTML = `
+    <tr><td class="attr-key">OSM Reference</td><td class="attr-val">${detail.osm_type}/${detail.osm_id}</td></tr>
+    <tr><td class="attr-key">Feature Class</td><td class="attr-val">${detail.feature_class}</td></tr>
+    <tr><td class="attr-key">Geometry Type</td><td class="attr-val">${detail.geometry_type || 'Point'}</td></tr>
+    <tr><td class="attr-key">Access Classification</td><td class="attr-val"><span class="badge ${detail.access_level === 'public' ? 'badge-success' : 'badge-warning'}">${detail.access_level}</span></td></tr>
+    <tr><td class="attr-key">Source Access Tag</td><td class="attr-val">${detail.source_access_tag ? detail.source_access_tag : '<span style="color:var(--ink-muted);font-weight:normal;">None (unspecified)</span>'}</td></tr>
+    ${detail.source_batch ? `<tr><td class="attr-key">Import Batch</td><td class="attr-val">Batch #${detail.source_batch.id}</td></tr>` : ''}
+  `;
+
+  // Logical Station Section
+  if (detail.is_logical_station) {
+    const box = document.getElementById("stationMembersBox");
+    box.style.display = "block";
+    document.getElementById("stationMembersSummary").innerText = `${detail.members_count} Members (${(detail.entrances || []).length} Entrances)`;
+
+    const entList = document.getElementById("stationEntrancesList");
+    entList.innerHTML = (detail.entrances || []).map(ent => `
+      <div style="background:#FFFFFF; border:1px solid #E9D5FF; border-radius:4px; padding:4px 8px; display:flex; justify-content:space-between; align-items:center;">
+        <div>
+          <strong>${ent.name}</strong>
+          <span style="color:#7E22CE; font-size:0.65rem;">(${ent.candidate_type})</span>
+        </div>
+        <button style="background:none; border:none; color:#6B21A8; font-size:0.68rem; font-weight:600; cursor:pointer;" onclick="routeFromStationEntrance(${ent.coordinates[0]}, ${ent.coordinates[1]}, '${ent.name}')">Route ▶</button>
+      </div>
+    `).join("");
+
+    const excList = document.getElementById("stationExcludedList");
+    excList.innerHTML = `Excluded track members: ${(detail.excluded_members || []).map(e => `${e.osm_type}/${e.osm_id} (${e.reason})`).join(", ") || 'None'}`;
+  }
+
+  // Raw Tags Table
+  const tags = detail.tags || {};
+  const tagKeys = Object.keys(tags);
+  document.getElementById("tagsCount").innerText = tagKeys.length;
+  const tagsTbody = document.getElementById("tagsTableBody");
+  tagsTbody.innerHTML = tagKeys.map(k => `
+    <tr><td class="attr-key">${k}</td><td class="attr-val">${tags[k]}</td></tr>
+  `).join("");
+}
+
+function routeFromStationEntrance(lon, lat, name) {
+  explorerState.selectedEntity.coordinates = [lon, lat];
+  document.getElementById("btnComputeInspectorIsoText").innerText = `Generate ${explorerState.isochroneMinutes}-Min Isochrone (${name})`;
+  generateIsochroneFromSelected();
+}
+
+function toggleTagsVisibility() {
+  const content = document.getElementById("tagsContent");
+  const arrow = document.getElementById("tagsSummaryArrow");
+  if (content.style.display === "none") {
+    content.style.display = "block";
+    arrow.innerText = "▼";
+  } else {
+    content.style.display = "none";
+    arrow.innerText = "▶";
+  }
+}
+
+function inspectGridCell(cellId, props, latlng) {
+  setHighlightMarker(latlng);
+  explorerState.selectedEntity = {
+    type: "cell",
+    id: cellId,
+    coordinates: [latlng.lng, latlng.lat],
+    props: props
+  };
+
+  document.getElementById("inspectorTitle").innerText = `Cell ${props.grid_key}`;
+  document.getElementById("inspectorSubtitle").innerText = `100m Population Grid Cell`;
+  const badge = document.getElementById("inspectorCategoryBadge");
+  badge.innerText = "Population Grid";
+  badge.style.backgroundColor = "#64748B";
+  badge.style.color = "#FFFFFF";
+  document.getElementById("inspectorTypeLabel").innerText = `Col ${props.col}, Row ${props.row}`;
+
+  fetch(`/api/v1/study-areas/${studySlug}/grid/${cellId}/?run_id=${activeRunId || ''}`)
+    .then(res => res.json())
+    .then(detail => {
+      const tbody = document.getElementById("inspectorAttrTableBody");
+      tbody.innerHTML = `
+        <tr><td class="attr-key">Grid Key</td><td class="attr-val">${detail.grid_key}</td></tr>
+        <tr><td class="attr-key">Modelled Population</td><td class="attr-val">${detail.population_count.toFixed(1)} residents</td></tr>
+        <tr><td class="attr-key">Raw Source Pixel</td><td class="attr-val">${detail.raw_population !== null ? detail.raw_population.toFixed(1) : '—'}</td></tr>
+        <tr><td class="attr-key">Area Fraction</td><td class="attr-val">${(detail.area_fraction * 100).toFixed(1)}%</td></tr>
+        <tr><td class="attr-key">Cell Area</td><td class="attr-val">${detail.cell_area_m2 ? detail.cell_area_m2.toLocaleString() : '10,000'} m²</td></tr>
+        <tr><td class="attr-key">Status</td><td class="attr-val"><span class="badge ${detail.is_zero_population ? 'badge-warning' : 'badge-success'}">${detail.is_zero_population ? 'True Zero Population' : 'Populated Land Area'}</span></td></tr>
+        ${detail.dataset ? `<tr><td class="attr-key">Dataset</td><td class="attr-val">${detail.dataset.name} (${detail.dataset.epoch_kind})</td></tr>` : ''}
+      `;
+
+      if (detail.accessibility_result) {
+        renderCellAccessibilityScores(detail.accessibility_result);
+      } else {
+        document.getElementById("cellAnalysisBox").style.display = "none";
+      }
+    });
+
+  document.getElementById("stationMembersBox").style.display = "none";
+  document.getElementById("rawTagsSection").style.display = "none";
+  document.getElementById("btnComputeInspectorIsoText").innerText = `Generate ${explorerState.isochroneMinutes}-Min Isochrone`;
+
+  openInspector();
+}
+
+function inspectAnalysisCell(cellResultId, props, latlng) {
+  setHighlightMarker(latlng);
+  explorerState.selectedEntity = {
+    type: "analysis_cell",
+    id: cellResultId,
+    coordinates: [latlng.lng, latlng.lat],
+    props: props
+  };
+
+  document.getElementById("inspectorTitle").innerText = `Cell ${props.grid_key}`;
+  document.getElementById("inspectorSubtitle").innerText = `Accessibility Analysis (Run #${activeRunId})`;
+  const badge = document.getElementById("inspectorCategoryBadge");
+  badge.innerText = "Accessibility Score";
+  badge.style.backgroundColor = "#0D9488";
+  badge.style.color = "#FFFFFF";
+  document.getElementById("inspectorTypeLabel").innerText = `Score: ${props.score_15 !== null ? props.score_15.toFixed(1) : 'null'}`;
+
+  const tbody = document.getElementById("inspectorAttrTableBody");
+  tbody.innerHTML = `
+    <tr><td class="attr-key">Grid Key</td><td class="attr-val">${props.grid_key}</td></tr>
+    <tr><td class="attr-key">15-Min Composite Score</td><td class="attr-val"><strong>${props.score_15 !== null ? props.score_15.toFixed(1) : 'null / unroutable'}</strong></td></tr>
+    <tr><td class="attr-key">10-Min Composite Score</td><td class="attr-val">${props.score_10 !== null ? props.score_10.toFixed(1) : 'null / unroutable'}</td></tr>
+    <tr><td class="attr-key">5-Min Composite Score</td><td class="attr-val">${props.score_5 !== null ? props.score_5.toFixed(1) : 'null / unroutable'}</td></tr>
+    <tr><td class="attr-key">Resident Population</td><td class="attr-val">${props.population_count.toFixed(1)}</td></tr>
+  `;
+
+  renderCellAccessibilityScores({ category_results: props.category_results, scores: { score_15: props.score_15 } });
+
+  document.getElementById("stationMembersBox").style.display = "none";
+  document.getElementById("rawTagsSection").style.display = "none";
+  document.getElementById("btnComputeInspectorIsoText").innerText = `Generate ${explorerState.isochroneMinutes}-Min Isochrone`;
+
+  openInspector();
+}
+
+function renderCellAccessibilityScores(result) {
+  const box = document.getElementById("cellAnalysisBox");
+  box.style.display = "block";
+  const table = document.getElementById("cellScoresTable");
+
+  const catRes = result.category_results || {};
+  const rows = Object.keys(catRes).map(cat => {
+    const data = catRes[cat];
+    const mins = data.min_duration_minutes;
+    const isReachable = mins !== null && mins !== undefined;
+    return `
+      <tr>
+        <td class="attr-key" style="text-transform: capitalize;">${cat}</td>
+        <td class="attr-val">
+          ${isReachable ? `${mins.toFixed(1)} min` : '<span style="color:#B91C1C;font-weight:normal;">Unreachable (null)</span>'}
+        </td>
+      </tr>
+    `;
+  });
+
+  table.innerHTML = `
+    <thead>
+      <tr><th style="font-size:0.68rem;text-align:left;color:var(--ink-muted);">Category</th><th style="font-size:0.68rem;text-align:left;color:var(--ink-muted);">Network Walking Time</th></tr>
+    </thead>
+    <tbody>${rows.join("")}</tbody>
+  `;
+}
+
+// ---------------------------------------------------------------------------
+// On-Demand Pedestrian Isochrones
+// ---------------------------------------------------------------------------
+
+function selectIsochroneMinutes(mins) {
+  explorerState.isochroneMinutes = mins;
+  [5, 10, 15].forEach(m => {
+    const btn = document.getElementById(`btnIso${m}`);
+    if (m === mins) btn.classList.add("selected");
+    else btn.classList.remove("selected");
+  });
+  document.getElementById("btnComputeInspectorIsoText").innerText = `Generate ${mins}-Min Isochrone`;
+}
+
+function toggleMapClickIsochroneMode() {
+  explorerState.isMapClickIsoMode = !explorerState.isMapClickIsoMode;
+  const btn = document.getElementById("btnMapClickIso");
+  const txt = document.getElementById("btnMapClickIsoText");
+
+  if (explorerState.isMapClickIsoMode) {
+    btn.style.background = "#FEF3C7";
+    btn.style.borderColor = "#F59E0B";
+    btn.style.color = "#92400E";
+    txt.innerText = "Click on map to place pin...";
+    map.getContainer().style.cursor = "crosshair";
+  } else {
+    btn.style.background = "#FFFFFF";
+    btn.style.borderColor = "var(--surface-border)";
+    btn.style.color = "var(--ink-secondary)";
+    txt.innerText = "Click Map to Route";
+    map.getContainer().style.cursor = "";
+  }
+}
+
+function handleMapClickIsochrone(latlng) {
+  toggleMapClickIsochroneMode();
+
+  if (explorerState.mapClickMarker) {
+    map.removeLayer(explorerState.mapClickMarker);
+  }
+
+  explorerState.mapClickMarker = L.marker(latlng, {
+    icon: L.divIcon({
+      className: 'custom-pin',
+      html: `<div style="background:#16A34A; color:#FFFFFF; width:24px; height:24px; border-radius:50%; display:flex; align-items:center; justify-content:center; border:2px solid #FFFFFF; box-shadow:0 2px 6px rgba(0,0,0,0.3); font-size:12px;">🚶</div>`,
+      iconSize: [24, 24],
+      iconAnchor: [12, 12]
+    })
+  }).addTo(map);
+
+  computeIsochrone([latlng.lng, latlng.lat], explorerState.isochroneMinutes);
+}
+
+function generateIsochroneFromSelected() {
+  if (!explorerState.selectedEntity || !explorerState.selectedEntity.coordinates) return;
+  computeIsochrone(explorerState.selectedEntity.coordinates, explorerState.isochroneMinutes);
+}
+
+function computeIsochrone(origin, minutes) {
+  const notice = document.getElementById("isoStatusNotice");
+  const btn = document.getElementById("btnComputeInspectorIso");
+  btn.disabled = true;
+  notice.style.display = "block";
+  notice.style.color = "#15803D";
+  notice.innerText = "Routing pedestrian paths via Valhalla...";
+
+  fetch(`/api/v1/study-areas/${studySlug}/isochrone/`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-CSRFToken": getCsrfToken()
+    },
+    body: JSON.stringify({
+      origin: origin,
+      contours_minutes: [minutes]
+    })
+  })
+    .then(async res => {
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error ? data.error.message : "Routing computation failed");
+      }
+      return data;
+    })
+    .then(geojson => {
+      btn.disabled = false;
+      notice.innerText = `Success: Rendered ${minutes}-minute network walking catchment.`;
+
+      renderIsochroneLayer(geojson, minutes);
+      document.getElementById("btnClearIso").style.display = "block";
+    })
+    .catch(err => {
+      btn.disabled = false;
+      notice.style.color = "#B91C1C";
+      notice.innerText = `Routing failed: ${err.message}`;
+      alert(`Isochrone Error: ${err.message}`);
+    });
+}
+
+function renderIsochroneLayer(geojson, minutes) {
+  if (isochroneLayer) {
+    map.removeLayer(isochroneLayer);
+    isochroneLayer = null;
+  }
+
+  isochroneLayer = L.geoJSON(geojson, {
+    pane: 'isochronePane',
+    style: function (feat) {
+      const m = feat.properties.contour || minutes;
+      const color = m <= 5 ? "#16A34A" : m <= 10 ? "#D97706" : "#E11D48";
+      return {
+        fillColor: color,
+        weight: 2,
+        opacity: 0.9,
+        color: color,
+        fillOpacity: 0.35,
+        dashArray: "3, 3"
+      };
+    },
+    onEachFeature: function (feat, layer) {
+      layer.bindPopup(
+        `<div style="font-size:0.8rem;">` +
+        `<strong>Pedestrian Isochrone: ${feat.properties.contour || minutes} Minutes</strong><br>` +
+        `<span style="color:#64748B;">Network reachability along pedestrian ways.</span>` +
+        `</div>`
+      );
+    }
+  }).addTo(map);
+
+  map.fitBounds(isochroneLayer.getBounds(), { padding: [40, 40] });
+  updateLegend();
+}
+
+function clearIsochrones() {
+  if (isochroneLayer) {
+    map.removeLayer(isochroneLayer);
+    isochroneLayer = null;
+  }
+  if (explorerState.mapClickMarker) {
+    map.removeLayer(explorerState.mapClickMarker);
+    explorerState.mapClickMarker = null;
+  }
+  document.getElementById("btnClearIso").style.display = "none";
+  document.getElementById("isoStatusNotice").style.display = "none";
+  updateLegend();
+}
+
+// ---------------------------------------------------------------------------
+// Legends & Color Ramps
+// ---------------------------------------------------------------------------
 
 function getScoreColor(val) {
   if (val === null || val === undefined) return "#94A3B8";
@@ -195,6 +1344,14 @@ function getScoreColor(val) {
   if (val >= 60) return "#10B981";
   if (val >= 40) return "#D97706";
   if (val >= 20) return "#EA580C";
+  return "#E11D48";
+}
+
+function getTravelTimeColor(val) {
+  if (val === null || val === undefined) return "#CBD5E1";
+  if (val <= 5) return "#0D9488";
+  if (val <= 10) return "#10B981";
+  if (val <= 15) return "#D97706";
   return "#E11D48";
 }
 
@@ -206,33 +1363,41 @@ function getPopColor(val) {
   return "#991B1B";
 }
 
-function updateAnalysisLayer(metric) {
-  currentMetric = metric;
-  if (gridLayer) {
-    map.removeLayer(gridLayer);
-    gridLayer = null;
-  }
-
+function updateLegend() {
   const legend = document.getElementById("mapLegend");
-  const legendTitle = document.getElementById("legendTitle");
+  const title = document.getElementById("legendTitle");
+  const content = document.getElementById("legendContent");
+  const metric = explorerState.thematicMetric;
 
-  if (metric === "none") {
+  if (metric === "none" && !isochroneLayer) {
     legend.style.display = "none";
     return;
   }
-
   legend.style.display = "block";
 
+  if (isochroneLayer) {
+    title.innerText = `Pedestrian Catchment (${explorerState.isochroneMinutes} min)`;
+    content.innerHTML = `
+      <div style="display:flex; align-items:center; gap:8px; margin-top:4px;">
+        <span style="display:inline-block; width:16px; height:16px; background:rgba(22, 163, 74, 0.4); border:2px solid #16A34A; border-radius:3px;"></span>
+        <span>Reachable Pedestrian Area</span>
+      </div>
+      <div style="font-size:0.68rem; color:var(--ink-muted); margin-top:4px;">
+        Based on OpenStreetMap pedestrian network topology.
+      </div>
+    `;
+    return;
+  }
+
   if (metric === "population") {
-    legendTitle.innerText = "Estimated Population (GHS-POP 2025)";
-    legend.innerHTML = `
-      <div style="font-weight: 700;">Population Count / 100m Cell</div>
+    title.innerText = "Estimated Population (GHS-POP 2025)";
+    content.innerHTML = `
       <div class="legend-bar">
-        <div class="legend-swatch" style="background: #CBD5E1;"></div>
-        <div class="legend-swatch" style="background: #FEF08A;"></div>
-        <div class="legend-swatch" style="background: #F59E0B;"></div>
-        <div class="legend-swatch" style="background: #EA580C;"></div>
-        <div class="legend-swatch" style="background: #991B1B;"></div>
+        <div class="legend-swatch" style="background: #CBD5E1;" title="0"></div>
+        <div class="legend-swatch" style="background: #FEF08A;" title="1-50"></div>
+        <div class="legend-swatch" style="background: #F59E0B;" title="50-150"></div>
+        <div class="legend-swatch" style="background: #EA580C;" title="150-300"></div>
+        <div class="legend-swatch" style="background: #991B1B;" title="300+"></div>
       </div>
       <div class="legend-labels">
         <span>0</span>
@@ -242,63 +1407,42 @@ function updateAnalysisLayer(metric) {
         <span>500+</span>
       </div>
     `;
-
-    fetch(`/api/v1/study-areas/${studySlug}/grid/?limit=600`)
-      .then(res => res.json())
-      .then(data => {
-        gridLayer = L.geoJSON(data, {
-          style: function (feat) {
-            return {
-              fillColor: getPopColor(feat.properties.population_count),
-              weight: 0.5,
-              opacity: 0.8,
-              color: "#64748B",
-              fillOpacity: 0.6
-            };
-          },
-          onEachFeature: function (feat, layer) {
-            layer.bindPopup(
-              `<strong>Grid Cell: ${feat.properties.grid_key}</strong><br>` +
-              `Population: ${feat.properties.population_count.toFixed(1)} residents<br>` +
-              `Area Fraction: ${(feat.properties.area_fraction * 100).toFixed(1)}%`
-            );
-          }
-        }).addTo(map);
-        gridLayer.bringToBack();
-      });
-
-  } else if (runId) {
-    legendTitle.innerText = metric.startsWith("score") ? "Composite Accessibility Score" : `${metric.toUpperCase()} Walking Time (min)`;
-
-    fetch(`/api/v1/analysis-runs/${runId}/cells/?metric=${metric}&limit=600`)
-      .then(res => res.json())
-      .then(data => {
-        gridLayer = L.geoJSON(data, {
-          style: function (feat) {
-            const val = feat.properties.selected_metric_value;
-            return {
-              fillColor: getScoreColor(val),
-              weight: 0.5,
-              opacity: 0.7,
-              color: "#475569",
-              fillOpacity: 0.55
-            };
-          },
-          onEachFeature: function (feat, layer) {
-            const p = feat.properties;
-            layer.bindPopup(
-              `<div style="font-size: 0.82rem;">` +
-              `<strong>Cell: ${p.grid_key}</strong><br>` +
-              `Population: ${p.population_count.toFixed(1)}<br>` +
-              `Score (15m): ${p.score_15 !== null ? p.score_15.toFixed(1) : '—'}<br>` +
-              `Score (10m): ${p.score_10 !== null ? p.score_10.toFixed(1) : '—'}<br>` +
-              `Score (5m): ${p.score_5 !== null ? p.score_5.toFixed(1) : '—'}` +
-              `</div>`
-            );
-          }
-        }).addTo(map);
-        gridLayer.bringToBack();
-      });
+  } else if (metric.startsWith("score")) {
+    title.innerText = `${metric === 'score_15' ? '15-Min' : metric === 'score_10' ? '10-Min' : '5-Min'} Composite Access Score`;
+    content.innerHTML = `
+      <div class="legend-bar">
+        <div class="legend-swatch" style="background: #E11D48;" title="0-20"></div>
+        <div class="legend-swatch" style="background: #EA580C;" title="20-40"></div>
+        <div class="legend-swatch" style="background: #D97706;" title="40-60"></div>
+        <div class="legend-swatch" style="background: #10B981;" title="60-80"></div>
+        <div class="legend-swatch" style="background: #0D9488;" title="80-100"></div>
+      </div>
+      <div class="legend-labels">
+        <span>0 (Low)</span>
+        <span>25</span>
+        <span>50</span>
+        <span>75</span>
+        <span>100 (High)</span>
+      </div>
+    `;
+  } else {
+    title.innerText = `${metric.toUpperCase()} Walking Time`;
+    content.innerHTML = `
+      <div class="legend-bar">
+        <div class="legend-swatch" style="background: #0D9488;" title="≤ 5 min"></div>
+        <div class="legend-swatch" style="background: #10B981;" title="≤ 10 min"></div>
+        <div class="legend-swatch" style="background: #D97706;" title="≤ 15 min"></div>
+        <div class="legend-swatch" style="background: #E11D48;" title="> 15 min"></div>
+        <div class="legend-swatch" style="background: #CBD5E1;" title="Unreachable"></div>
+      </div>
+      <div class="legend-labels">
+        <span>≤ 5m</span>
+        <span>≤ 10m</span>
+        <span>≤ 15m</span>
+        <span>> 15m</span>
+        <span>Null</span>
+      </div>
+    `;
   }
 }
 </script>

@@ -7,7 +7,7 @@ import json
 import math
 from typing import Any
 
-from django.contrib.gis.geos import Polygon
+from django.contrib.gis.geos import Point, Polygon
 from django.core.paginator import Paginator
 from django.db.models import Count, Prefetch
 from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
@@ -24,7 +24,17 @@ from apps.accessibility.models import (
     PopulationDataset,
 )
 from apps.geography.audit import OSMImportAuditor
+from apps.geography.accessibility import extract_station_access_candidates
 from apps.geography.models import ImportBatch, OSMFeature, OSMRelationMember, StudyArea
+from apps.geography.routing import (
+    ValhallaConnectionError,
+    ValhallaHTTPError,
+    ValhallaInvalidCoordinateError,
+    ValhallaMissingConfigError,
+    ValhallaResponseError,
+    ValhallaTimeoutError,
+    pedestrian_isochrone,
+)
 
 MAX_GEOJSON_LIMIT = 1000
 DEFAULT_GEOJSON_LIMIT = 500
@@ -249,17 +259,28 @@ def study_area_summary(request: HttpRequest, slug: str) -> JsonResponse:
 
 @require_GET
 def study_area_features_geojson(request: HttpRequest, slug: str) -> JsonResponse:
-    """GET /api/v1/study-areas/<slug>/features/ — GeoJSON FeatureCollection with category/bbox filters."""
+    """GET /api/v1/study-areas/<slug>/features/ — GeoJSON FeatureCollection with category/access/bbox filters."""
     sa = StudyArea.objects.filter(slug=slug).first()
     if not sa:
         return _error_response(f"StudyArea with slug '{slug}' not found.", status=404, code="not_found")
 
-    qs = OSMFeature.objects.filter(geometry__isnull=False)
+    # Category filter (supports comma-separated list or single category)
+    category_param = request.GET.get("category")
+    selected_categories: list[str] | None = None
+    if category_param:
+        selected_categories = [c.strip().lower() for c in category_param.split(",") if c.strip()]
 
-    # Category filter
-    category = request.GET.get("category")
-    if category:
-        qs = qs.filter(category=category)
+    # Access filter (supports comma-separated or single)
+    access_param = request.GET.get("access")
+    allowed_access: set[str] | None = None
+    if access_param:
+        allowed_access = {a.strip().lower() for a in access_param.split(",") if a.strip()}
+
+    # Base query for features with geometry
+    qs = OSMFeature.objects.filter(geometry__isnull=False).select_related("source_batch")
+
+    if selected_categories is not None:
+        qs = qs.filter(category__in=selected_categories)
 
     # Bounding box filter
     bbox_poly = _parse_bbox(request.GET.get("bbox"))
@@ -274,10 +295,116 @@ def study_area_features_geojson(request: HttpRequest, slug: str) -> JsonResponse
     except (ValueError, TypeError):
         limit = DEFAULT_GEOJSON_LIMIT
 
-    features = list(qs[:limit])
+    # Logical Transit Station Handling (Phase 4 / Phase 5)
+    # Stop-area relations represent logical stations. We extract their entrance candidates
+    # to form one logical station destination and avoid double-counting stations and entrances.
+    include_transit = selected_categories is None or "transit" in selected_categories
+    subsumed_member_pks: set[int] = set()
+    subsumed_member_elements: set[tuple[str, int]] = set()
+    logical_station_features: list[dict[str, Any]] = []
 
-    geojson_features = []
-    for f in features:
+    if include_transit:
+        stop_area_relations = list(
+            OSMFeature.objects.filter(
+                osm_type=OSMFeature.OSMType.RELATION,
+                category=OSMFeature.Category.TRANSIT,
+            ).select_related("source_batch")
+        )
+        # Filter for public_transport stop_area relations
+        stop_area_relations = [
+            r for r in stop_area_relations
+            if (r.tags or {}).get("public_transport") in ("stop_area", "stop_area_group")
+            or (r.tags or {}).get("type") in ("public_transport", "stop_area")
+        ]
+
+        if stop_area_relations:
+            members_qs = (
+                OSMRelationMember.objects.filter(relation__in=stop_area_relations)
+                .select_related("member_feature")
+                .order_by("sequence")
+            )
+            members_by_rel: dict[int, list[OSMRelationMember]] = {}
+            for m in members_qs:
+                members_by_rel.setdefault(m.relation_id, []).append(m)
+                if m.member_feature_id:
+                    subsumed_member_pks.add(m.member_feature_id)
+                subsumed_member_elements.add((m.member_type, m.member_ref))
+
+            for rel in stop_area_relations:
+                rel_members = members_by_rel.get(rel.pk, [])
+                candidates, excluded = extract_station_access_candidates(rel_members)
+                if not candidates:
+                    continue
+
+                # Derived representative point (centroid of pedestrian entrances)
+                rep_lon = sum(c.coordinate[0] for c in candidates) / len(candidates)
+                rep_lat = sum(c.coordinate[1] for c in candidates) / len(candidates)
+                rep_pt = Point(rep_lon, rep_lat, srid=4326)
+
+                # Spatial filter for logical station
+                if bbox_poly and not bbox_poly.contains(rep_pt):
+                    continue
+                elif sa.boundary and not sa.boundary.buffer(0.005).contains(rep_pt):
+                    continue
+
+                # Access filter
+                if allowed_access is not None and rel.access_level not in allowed_access:
+                    continue
+
+                station_name = rel.name or (rel.tags or {}).get("name") or f"Metro Station (relation/{rel.osm_id})"
+                logical_station_features.append(
+                    {
+                        "type": "Feature",
+                        "id": rel.pk,
+                        "geometry": {
+                            "type": "Point",
+                            "coordinates": [round(rep_lon, 7), round(rep_lat, 7)],
+                        },
+                        "properties": {
+                            "osm_type": rel.osm_type,
+                            "osm_id": rel.osm_id,
+                            "name": station_name,
+                            "category": rel.category,
+                            "feature_class": rel.feature_class,
+                            "access_level": rel.access_level,
+                            "is_logical_station": True,
+                            "members_count": len(rel_members),
+                            "entrance_count": len(candidates),
+                            "entrances": [
+                                {
+                                    "osm_type": c.osm_type,
+                                    "osm_id": c.osm_id,
+                                    "name": c.name or f"Entrance ({c.candidate_type})",
+                                    "candidate_type": c.candidate_type,
+                                    "role": c.role,
+                                    "coordinates": list(c.coordinate),
+                                }
+                                for c in candidates
+                            ],
+                            "excluded_members": [
+                                {
+                                    "osm_type": e.osm_type,
+                                    "osm_id": e.osm_id,
+                                    "role": e.role,
+                                    "reason": e.reason,
+                                }
+                                for e in excluded
+                            ],
+                            "tags": {k: v for k, v in (rel.tags or {}).items() if k not in ("geometry", "members")},
+                        },
+                    }
+                )
+
+    raw_features = list(qs[:limit])
+
+    geojson_features = list(logical_station_features)
+    for f in raw_features:
+        # Exclude member features of logical stations to avoid double-counting
+        if f.pk in subsumed_member_pks or (f.osm_type, f.osm_id) in subsumed_member_elements:
+            continue
+        if allowed_access is not None and f.access_level not in allowed_access:
+            continue
+
         geojson_features.append(
             {
                 "type": "Feature",
@@ -290,10 +417,25 @@ def study_area_features_geojson(request: HttpRequest, slug: str) -> JsonResponse
                     "category": f.category,
                     "feature_class": f.feature_class,
                     "access_level": f.access_level,
+                    "is_logical_station": False,
                     "tags": {k: v for k, v in (f.tags or {}).items() if k not in ("geometry", "members")},
                 },
             }
         )
+
+    # Calculate category counts across visible destination features
+    visible_cat_counts: dict[str, int] = {}
+    for feat in geojson_features:
+        cat = feat["properties"].get("category", "unclassified")
+        visible_cat_counts[cat] = visible_cat_counts.get(cat, 0) + 1
+
+    # Routing targets count: for non-transit, 1 per feature; for stations, len(entrances); for standalone transit, 1
+    routing_targets_count = 0
+    for feat in geojson_features:
+        if feat["properties"].get("is_logical_station"):
+            routing_targets_count += feat["properties"].get("entrance_count", 1)
+        else:
+            routing_targets_count += 1
 
     return JsonResponse(
         {
@@ -301,11 +443,316 @@ def study_area_features_geojson(request: HttpRequest, slug: str) -> JsonResponse
             "features": geojson_features,
             "metadata": {
                 "count": len(geojson_features),
+                "logical_destinations_count": len(geojson_features),
+                "destinations_count": len(geojson_features),
+                "routing_targets_count": routing_targets_count,
+                "raw_osm_count": len(raw_features) + len(logical_station_features),
+                "category_counts": visible_cat_counts,
+                "reconciliation_note": (
+                    "Logical destinations represent discrete facilities (stop_area relations unified into single stations). "
+                    "Routing targets evaluate each physical station entrance separately for pedestrian reachability."
+                ),
                 "capped": len(geojson_features) >= limit,
                 "attribution": "© OpenStreetMap contributors (ODbL)",
             },
         }
     )
+
+
+@require_GET
+def transit_entrances_geojson(request: HttpRequest, slug: str) -> JsonResponse:
+    """GET /api/v1/study-areas/<slug>/transit-entrances/ — GeoJSON of pedestrian station entrances."""
+    sa = StudyArea.objects.filter(slug=slug).first()
+    if not sa:
+        return _error_response(f"StudyArea with slug '{slug}' not found.", status=404, code="not_found")
+
+    stop_area_relations = [
+        f for f in OSMFeature.objects.filter(osm_type=OSMFeature.OSMType.RELATION, category=OSMFeature.Category.TRANSIT)
+        if (f.tags or {}).get("public_transport") in ("stop_area", "stop_area_group")
+        or (f.tags or {}).get("type") in ("public_transport", "stop_area")
+    ]
+    members = list(
+        OSMRelationMember.objects.filter(relation__in=stop_area_relations)
+        .select_related("member_feature", "relation")
+        .order_by("sequence")
+    )
+
+    members_by_rel: dict[int, list[OSMRelationMember]] = {}
+    for m in members:
+        members_by_rel.setdefault(m.relation_id, []).append(m)
+
+    features = []
+    for rel in stop_area_relations:
+        rel_members = members_by_rel.get(rel.pk, [])
+        candidates, _ = extract_station_access_candidates(rel_members)
+        for c in candidates:
+            pt = Point(c.coordinate[0], c.coordinate[1], srid=4326)
+            if sa.boundary and not sa.boundary.buffer(0.005).contains(pt):
+                continue
+            features.append(
+                {
+                    "type": "Feature",
+                    "id": c.member_id,
+                    "geometry": {
+                        "type": "Point",
+                        "coordinates": [c.coordinate[0], c.coordinate[1]],
+                    },
+                    "properties": {
+                        "station_id": rel.pk,
+                        "station_name": rel.name or f"Station {rel.osm_id}",
+                        "name": c.name or f"{rel.name or 'Station'} ({c.candidate_type})",
+                        "osm_type": c.osm_type,
+                        "osm_id": c.osm_id,
+                        "candidate_type": c.candidate_type,
+                        "role": c.role,
+                        "category": "transit_entrance",
+                    },
+                }
+            )
+
+    return JsonResponse(
+        {
+            "type": "FeatureCollection",
+            "features": features,
+            "metadata": {
+                "count": len(features),
+                "attribution": "© OpenStreetMap contributors (ODbL)",
+            },
+        }
+    )
+
+
+@require_GET
+def feature_detail_view(request: HttpRequest, slug: str, feature_id: int) -> JsonResponse:
+    """GET /api/v1/study-areas/<slug>/features/<id>/ — Detailed inspection of an OSM feature."""
+    sa = StudyArea.objects.filter(slug=slug).first()
+    if not sa:
+        return _error_response(f"StudyArea with slug '{slug}' not found.", status=404, code="not_found")
+
+    feat = OSMFeature.objects.filter(pk=feature_id).select_related("source_batch").first()
+    if not feat:
+        return _error_response(f"OSMFeature with ID {feature_id} not found.", status=404, code="not_found")
+
+    raw_tags = feat.tags or {}
+    source_access_tag = raw_tags.get("access")
+
+    geom_geojson = json.loads(feat.geometry.geojson) if feat.geometry else None
+    geom_type = feat.geometry.geom_type if feat.geometry else ("Relation" if feat.osm_type == "relation" else "None")
+
+    data: dict[str, Any] = {
+        "id": feat.pk,
+        "name": feat.name or f"Unnamed {feat.category} ({feat.osm_type}/{feat.osm_id})",
+        "category": feat.category,
+        "feature_class": feat.feature_class,
+        "osm_type": feat.osm_type,
+        "osm_id": feat.osm_id,
+        "geometry_type": geom_type,
+        "geometry": geom_geojson,
+        "access_level": feat.access_level,
+        "source_access_tag": source_access_tag,
+        "tags": {k: v for k, v in raw_tags.items() if k not in ("geometry", "members")},
+        "source_batch": (
+            {
+                "id": feat.source_batch.pk,
+                "retrieved_at": feat.source_batch.retrieved_at.isoformat() if feat.source_batch.retrieved_at else None,
+                "status": feat.source_batch.status,
+            }
+            if feat.source_batch
+            else None
+        ),
+        "is_logical_station": False,
+    }
+
+    if feat.osm_type == OSMFeature.OSMType.RELATION and (
+        raw_tags.get("public_transport") in ("stop_area", "stop_area_group")
+        or raw_tags.get("type") in ("public_transport", "stop_area")
+    ):
+        members = list(OSMRelationMember.objects.filter(relation=feat).select_related("member_feature").order_by("sequence"))
+        candidates, excluded = extract_station_access_candidates(members)
+        data["is_logical_station"] = True
+        data["relation_id"] = feat.osm_id
+        data["members_count"] = len(members)
+        data["entrances"] = [
+            {
+                "osm_id": c.osm_id,
+                "osm_type": c.osm_type,
+                "name": c.name or f"Gate/Entrance ({c.osm_type}/{c.osm_id})",
+                "candidate_type": c.candidate_type,
+                "role": c.role,
+                "coordinates": list(c.coordinate),
+            }
+            for c in candidates
+        ]
+        data["excluded_members"] = [
+            {
+                "osm_id": e.osm_id,
+                "osm_type": e.osm_type,
+                "role": e.role,
+                "reason": e.reason,
+            }
+            for e in excluded
+        ]
+        if candidates and not geom_geojson:
+            avg_lon = sum(c.coordinate[0] for c in candidates) / len(candidates)
+            avg_lat = sum(c.coordinate[1] for c in candidates) / len(candidates)
+            data["geometry"] = {"type": "Point", "coordinates": [round(avg_lon, 7), round(avg_lat, 7)]}
+            data["geometry_type"] = "Station Centroid (Derived from Entrances)"
+
+    return JsonResponse(data)
+
+
+@require_GET
+def grid_cell_detail_view(request: HttpRequest, slug: str, cell_id: int) -> JsonResponse:
+    """GET /api/v1/study-areas/<slug>/grid/<id>/ — Detailed inspection of a population cell."""
+    sa = StudyArea.objects.filter(slug=slug).first()
+    if not sa:
+        return _error_response(f"StudyArea with slug '{slug}' not found.", status=404, code="not_found")
+
+    cell = GridCell.objects.filter(pk=cell_id, study_area=sa).select_related("population_source").first()
+    if not cell:
+        return _error_response(f"GridCell with ID {cell_id} not found in study area '{slug}'.", status=404, code="not_found")
+
+    ds = cell.population_source
+    run_id = request.GET.get("run_id")
+    result_data = None
+    if run_id:
+        cr = CellAccessibilityResult.objects.filter(run_id=run_id, grid_cell=cell).first()
+        if cr:
+            result_data = {
+                "run_id": cr.run_id,
+                "scores": cr.scores,
+                "category_results": cr.category_results,
+            }
+
+    data = {
+        "id": cell.pk,
+        "grid_key": cell.grid_key,
+        "population_count": round(cell.population_count, 2),
+        "raw_population": round(cell.raw_population, 2) if cell.raw_population is not None else None,
+        "area_fraction": round(cell.area_fraction, 4) if cell.area_fraction is not None else None,
+        "cell_area_m2": round(cell.cell_area_m2, 1) if cell.cell_area_m2 is not None else None,
+        "col": cell.col,
+        "row": cell.row,
+        "is_zero_population": (cell.population_count == 0.0),
+        "is_nodata": False,
+        "nodata_explanation": "NoData pixels from raw raster were discarded during ingestion. This cell represents valid land area with 0 or positive population.",
+        "dataset": (
+            {
+                "id": ds.pk,
+                "name": ds.name,
+                "product": ds.product,
+                "publisher": ds.publisher,
+                "reference_epoch": ds.reference_epoch,
+                "epoch_kind": ds.epoch_kind,
+                "citation": ds.citation,
+                "license": ds.license_name,
+                "disclosure": (
+                    "Population figures are modelled estimates derived from GHS-POP R2023A "
+                    "calibrated to UN 2025 projections. Values for pixels partially intersecting "
+                    "the study boundary are allocated by area weighting under a uniform-within-cell assumption."
+                ),
+            }
+            if ds
+            else None
+        ),
+        "accessibility_result": result_data,
+    }
+    return JsonResponse(data)
+
+
+@require_POST
+def pedestrian_isochrone_view(request: HttpRequest, slug: str) -> JsonResponse:
+    """POST /api/v1/study-areas/<slug>/isochrone/ — Pedestrian isochrone contours via Valhalla."""
+    sa = StudyArea.objects.filter(slug=slug).first()
+    if not sa:
+        return _error_response(f"StudyArea with slug '{slug}' not found.", status=404, code="not_found")
+
+    try:
+        body = json.loads(request.body.decode("utf-8")) if request.body else {}
+    except Exception:
+        return _error_response("Invalid JSON payload.", status=400, code="bad_json")
+
+    origin = body.get("origin")
+    if not origin or not isinstance(origin, (list, tuple)) or len(origin) != 2:
+        return _error_response("Origin coordinates [lon, lat] are required.", status=400, code="invalid_origin")
+
+    try:
+        origin_lon = float(origin[0])
+        origin_lat = float(origin[1])
+    except (ValueError, TypeError):
+        return _error_response("Origin coordinates must be numeric [lon, lat].", status=400, code="invalid_origin")
+
+    if not (-180.0 <= origin_lon <= 180.0 and -90.0 <= origin_lat <= 90.0):
+        return _error_response("Origin coordinates out of WGS-84 range.", status=400, code="invalid_coordinate_range")
+
+    # Boundary check with tolerance
+    origin_pt = Point(origin_lon, origin_lat, srid=4326)
+    if sa.boundary:
+        allowed_area = sa.boundary.buffer(0.005)
+        if not allowed_area.contains(origin_pt):
+            return _error_response(
+                f"Origin coordinates ({origin_lon:.5f}, {origin_lat:.5f}) are outside the study area boundary.",
+                status=400,
+                code="out_of_bounds",
+            )
+
+    # Contours validation: must be subset of [5, 10, 15]
+    raw_contours = body.get("contours_minutes", [5, 10, 15])
+    if isinstance(raw_contours, (int, float)):
+        raw_contours = [int(raw_contours)]
+    elif not isinstance(raw_contours, list):
+        return _error_response("contours_minutes must be an integer or list of integers.", status=400, code="invalid_contours")
+
+    allowed_thresholds = {5, 10, 15}
+    try:
+        contours = [int(c) for c in raw_contours]
+    except (ValueError, TypeError):
+        return _error_response("All contour values must be integers.", status=400, code="invalid_contours")
+
+    if not contours or not all(c in allowed_thresholds for c in contours):
+        return _error_response(
+            "Invalid contours_minutes. Only 5, 10, or 15 minutes are supported.",
+            status=400,
+            code="invalid_contours",
+        )
+
+    # Sort descending so outer polygons render before inner in SVG/Leaflet
+    contours = sorted(list(set(contours)), reverse=True)
+
+    try:
+        iso_result = pedestrian_isochrone(
+            origin=(origin_lon, origin_lat),
+            contours_minutes=contours,
+            timeout=15.0,
+        )
+    except (ValhallaConnectionError, ValhallaTimeoutError, ValhallaMissingConfigError) as exc:
+        return _error_response(
+            f"Pedestrian routing service is temporarily unavailable: {exc}",
+            status=503,
+            code="service_unavailable",
+        )
+    except ValhallaInvalidCoordinateError as exc:
+        return _error_response(str(exc), status=400, code="invalid_coordinates")
+    except (ValhallaHTTPError, ValhallaResponseError) as exc:
+        return _error_response(f"Routing computation error: {exc}", status=502, code="routing_error")
+    except Exception as exc:
+        return _error_response(f"Isochrone generation failed: {exc}", status=500, code="internal_error")
+
+    resp_data = dict(iso_result.geojson)
+    resp_data["metadata"] = {
+        "origin": [origin_lon, origin_lat],
+        "contours_minutes": contours,
+        "study_area_slug": slug,
+        "costing": "pedestrian",
+        "timestamp": timezone.now().isoformat(),
+        "disclaimer": (
+            "Isochrones are network walking travel-time approximations based on OpenStreetMap "
+            "pedestrian ways and do not guarantee sidewalk quality, legal access, safety or "
+            "real-world walking conditions."
+        ),
+    }
+
+    return JsonResponse(resp_data)
 
 
 # ---------------------------------------------------------------------------

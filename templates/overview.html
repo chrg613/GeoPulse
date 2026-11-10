@@ -28,9 +28,9 @@
       <span class="kpi-label">Essential Facilities</span>
       <div style="display: flex; align-items: baseline; gap: 8px;">
         <span class="kpi-value">{{ analysis_destinations_count }}</span>
-        <span style="font-size: 0.82rem; color: var(--ink-muted); font-weight: 500;">destinations</span>
+        <span style="font-size: 0.82rem; color: var(--ink-muted); font-weight: 500;">routing targets</span>
       </div>
-      <span class="kpi-subtext">{{ raw_feature_count }} raw OSM features (67 direct + 2 stop-area relations)</span>
+      <span class="kpi-subtext">{{ logical_destinations_count }} logical facilities ({{ raw_feature_count }} raw OSM features)</span>
     </div>
 
     <div class="kpi-card">

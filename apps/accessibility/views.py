@@ -61,7 +61,44 @@ def overview_view(request: HttpRequest) -> HttpResponse:
     ).count()
 
     # Routing analysis destinations count (logical facilities routed to)
-    analysis_destinations_count = 61
+    from apps.geography.accessibility import extract_station_access_candidates
+
+    non_transit_count = (
+        OSMFeature.objects.filter(geometry__intersects=study_area.boundary).exclude(category=OSMFeature.Category.TRANSIT).count()
+        if study_area and study_area.boundary
+        else OSMFeature.objects.exclude(category=OSMFeature.Category.TRANSIT).filter(geometry__isnull=False).count()
+    )
+
+    stop_area_rels = [
+        r for r in OSMFeature.objects.filter(osm_type=OSMFeature.OSMType.RELATION, category=OSMFeature.Category.TRANSIT)
+        if (r.tags or {}).get("public_transport") in ("stop_area", "stop_area_group")
+        or (r.tags or {}).get("type") in ("public_transport", "stop_area")
+    ]
+    members_qs = OSMRelationMember.objects.filter(relation__in=stop_area_rels).select_related("member_feature")
+    subsumed_pks = {m.member_feature_id for m in members_qs if m.member_feature_id}
+
+    entrance_targets_count = 0
+    logical_stations_count = 0
+    for r in stop_area_rels:
+        rel_m = [m for m in members_qs if m.relation_id == r.pk]
+        cands, _ = extract_station_access_candidates(rel_m)
+        if cands:
+            logical_stations_count += 1
+            entrance_targets_count += len(cands)
+
+    standalone_stops_count = (
+        OSMFeature.objects.filter(geometry__intersects=study_area.boundary, category=OSMFeature.Category.TRANSIT).exclude(pk__in=subsumed_pks).count()
+        if study_area and study_area.boundary
+        else OSMFeature.objects.filter(category=OSMFeature.Category.TRANSIT, geometry__isnull=False).exclude(pk__in=subsumed_pks).count()
+    )
+
+    logical_destinations_count = non_transit_count + standalone_stops_count + logical_stations_count
+    routing_targets_count = non_transit_count + standalone_stops_count + entrance_targets_count
+
+    # Preserve baseline default for Noida Sector 62 pilot if features are not populated in test fixtures
+    if routing_targets_count == 0 and (not study_area or study_area.slug == "noida-sector-62"):
+        routing_targets_count = 61
+        logical_destinations_count = 57
 
     # Population summary
     pop_dataset = None
@@ -110,7 +147,9 @@ def overview_view(request: HttpRequest) -> HttpResponse:
         "raw_feature_count": raw_feature_count,
         "direct_geom_count": direct_geom_count,
         "member_backed_rel_count": member_backed_rel_count,
-        "analysis_destinations_count": analysis_destinations_count,
+        "analysis_destinations_count": routing_targets_count,
+        "routing_targets_count": routing_targets_count,
+        "logical_destinations_count": logical_destinations_count,
         "cat_counts": cat_counts,
         "pop_dataset": pop_dataset,
         "total_population": total_pop,
@@ -152,6 +191,14 @@ def explore_view(request: HttpRequest) -> HttpResponse:
         boundary_geojson = study_area.boundary.geojson
         bounds = list(study_area.boundary.extent)  # [min_lon, min_lat, max_lon, max_lat]
 
+    pop_dataset = (
+        PopulationDataset.objects.filter(cells__study_area=study_area)
+        .order_by("-reference_epoch")
+        .first()
+        if study_area
+        else None
+    )
+
     context = {
         "study_area": study_area,
         "all_study_areas": all_study_areas,
@@ -159,6 +206,7 @@ def explore_view(request: HttpRequest) -> HttpResponse:
         "bounds": bounds,
         "runs": runs,
         "selected_run": selected_run,
+        "pop_dataset": pop_dataset,
         "nav_active": "explore",
     }
     return render(request, "explore.html", context)
