@@ -24,6 +24,11 @@ urlpatterns = [
     path("analysis-runs/<int:run_id>/export.csv", api_views.analysis_run_export_csv, name="analysis_run_export_csv"),
     path("analysis-runs/<int:run_id>/export.geojson", api_views.analysis_run_export_geojson, name="analysis_run_export_geojson"),
 
+    # Gap Analysis (Phase 2C)
+    path("analysis-runs/<int:run_id>/gaps/", api_views.analysis_run_gaps, name="analysis_run_gaps"),
+    path("analysis-runs/<int:run_id>/gaps/cells/", api_views.analysis_run_gaps_cells, name="analysis_run_gaps_cells"),
+    path("analysis-runs/<int:run_id>/gaps/export/", api_views.analysis_run_gaps_export, name="analysis_run_gaps_export"),
+
     # Comparison
     path("compare/", api_views.compare_runs, name="compare_runs"),
 

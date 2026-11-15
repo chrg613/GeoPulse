@@ -168,3 +168,91 @@ Follow this 5-minute click-through sequence to verify the complete full-stack im
 1. Navigate to `http://localhost:8000/admin/`.
 2. Inspect registered models under `Geography` (`Study areas`, `Import batches`, `OSM features`, `OSM relation members`) and `Accessibility` (`Population datasets`, `Grid cells`, `Analysis profiles`, `Analysis runs`, `Cell accessibility results`).
 3. Check search, list filters, and read-only provenance fields.
+
+
+---
+
+## Phase 2C: Infrastructure Gap Analysis
+
+### New Django Concepts Demonstrated
+
+#### Domain Service Pattern (`apps/accessibility/analysis/gaps.py`)
+Gap analysis metrics are derived purely from persisted `CellAccessibilityResult` records — no new Valhalla routing calls and no new DB tables. The service exposes four pure functions:
+
+| Function | Purpose |
+|---|---|
+| `compute_coverage_summary(run_id, threshold, categories)` | Per-category covered/underserved/unknown population and cell counts |
+| `compute_marginal_bands(run_id, categories)` | Mutually exclusive time-band shares (0–5, 5–10, 10–15, >15 min) |
+| `compute_cell_deprivation(run_id, threshold, categories, weights)` | Per-cell gap count + weighted deprivation score, sorted descending |
+| `compute_study_area_summary(run_id, threshold, categories)` | Multi-category gap distribution, worst category, pop-weighted medians |
+| `validate_gap_request(run, threshold, categories)` | Input validation with structured error messages |
+
+**Coverage definition:** A cell is covered for a category when `min_duration_minutes ≤ T` **and** status is not `beyond_threshold`. Missing keys are classified as `unknown` — never coerced to covered.
+
+**Population denominator:** Eligible population = sum of cells with `GridCell.population_count > 0`. NoData cells are excluded at ingestion and never appear in results. Zero-pop cells contribute 0 to population totals but are counted in cell tallies for spatial completeness.
+
+**Deprivation score:** Weighted sum of underserved category flags, normalized to [0, 1]. With equal weights (1.0 each across 5 categories), `weighted_score = gap_count / 5`. Zero-weight categories contribute 0 regardless of underserved status. Semantically distinct from the existing composite opportunity score.
+
+#### Paginated API Responses
+Three new REST endpoints added to `apps/accessibility/api_views.py`:
+
+```
+GET /api/v1/analysis-runs/<id>/gaps/
+GET /api/v1/analysis-runs/<id>/gaps/cells/
+GET /api/v1/analysis-runs/<id>/gaps/export/
+```
+
+Pagination on the cells endpoint uses Django's built-in `Paginator` with stable ordering (`gap_count DESC`, `grid_key ASC`). The export endpoint is **unpaginated** — it returns all rows as CSV or GeoJSON for download. Validation rejects: non-SUCCEEDED runs (409), unknown threshold values (400), unknown or run-absent categories (400).
+
+#### Gap Analysis View Handler (`apps/accessibility/views.py`)
+`gap_analysis_view` at `/analysis/<run_id>/gaps/` uses `get_object_or_404(AnalysisRun, pk=run_id, status=SUCCEEDED)` to enforce run-state precondition. The view passes available/selected categories and threshold to the template without pre-computing metrics — all data loads asynchronously via JavaScript fetch calls to the API endpoints.
+
+#### URL Routing
+- `apps/accessibility/urls.py` → `path("analysis/<int:run_id>/gaps/", ...)` → `gap_analysis` name
+- `apps/accessibility/api_urls.py` → three new `analysis-runs/<int:run_id>/gaps/...` paths
+
+---
+
+### Step 9: Infrastructure Gap Analysis (`http://localhost:8000/analysis/4/gaps/`)
+
+1. Navigate to `http://localhost:8000/analysis/4/` (Run #4).
+2. Click **Gap Analysis** button in the top-right action bar.
+3. **Verify Threshold Tabs** — click 5 min / 10 min / 15 min tabs and confirm coverage cards update accordingly.
+4. **Coverage Cards** — verify at T=15:
+   - Parks: 100.0% covered
+   - Transit: 83.52% covered (63,645 residents)
+   - Education: 58.3% covered (44,429 residents)
+   - Healthcare: 53.85% covered (41,035 residents)
+   - Civic: 79.08% covered (60,265 residents)
+5. **Marginal Band Chart** — verify bands are mutually exclusive (cells classified into exactly one band per category). Parks has no >15min band; Healthcare has the largest >15min share.
+6. **Choropleth Map** — verify 476 coloured cell centroids appear. Green = 0 gaps; Yellow = 1 gap; Orange = 2 gaps; Red = 3+ gaps.
+7. **Cell Inspector** — click any red cell and verify the inspector panel shows grid key, population, gap count, weighted score, and per-category travel times with correct status pills.
+8. **Top Underserved Cells Table** — verify top 20 cells sorted by gap count descending. The first 14 rows should show gap_count=4.
+9. **Category Filter** — uncheck a category (e.g. Parks) and verify the threshold link reloads with the reduced category set.
+10. **Exports**:
+    - Click **↓ CSV** → verify download with 477 lines (1 header + 476 data rows)
+    - Click **↓ GeoJSON** → verify FeatureCollection with 476 features
+11. **API validation** — confirm:
+    - `GET /api/v1/analysis-runs/4/gaps/?threshold=7` → 400
+    - `GET /api/v1/analysis-runs/4/gaps/?categories=cafes` → 400
+    - `GET /api/v1/analysis-runs/999/gaps/` → 404
+12. **Methodology Box** — confirm disclosures are present: GHS-POP attribution, ODbL routing attribution, uniform-within-cell population disclosure, and pilot-area caveat.
+
+---
+
+### New Tests (Phase 2C — `test_phase2c_gaps.py`)
+
+58 new tests across 7 test classes:
+
+| Class | Tests | What is verified |
+|---|---|---|
+| `TestCoverageSummary` | 5 | Monotone nesting, eligible-pop denominator, zero-pop handling, beyond_threshold semantics, exact boundary |
+| `TestMarginalBands` | 3 | Mutual exclusivity, beyond_threshold → gt_15, population-weighted pct |
+| `TestCellDeprivation` | 6 | Gap counts, stable sort, equal/custom/zero weights, category_statuses completeness, [0,1] bounds |
+| `TestStudyAreaSummary` | 5 | Multi-gap distribution, eligible pop, worst category, cell count sum |
+| `TestValidateGapRequest` | 5 | Valid/invalid thresholds, unknown categories, valid subsets |
+| `TestGapsAPI` | 8 | 200/400/404/409 codes, coverage keys, run scoping |
+| `TestGapsCellsAPI` | 5 | GeoJSON structure, pagination, sorting, bad input |
+| `TestGapsExportAPI` | 6 | CSV/GeoJSON format, row counts, bad format rejection |
+| `TestGapAnalysisView` | 9 | 200/404, template used, context values, threshold validation, category filter, results page link |
+| `TestNoidaPilotApproximations` | 6 | Monotone coverage, eligible pop, transit/healthcare coverage, null→unknown preservation |

@@ -1,0 +1,529 @@
+{% extends "base.html" %}
+
+{% block title %}Gap Analysis — Run #{{ run.pk }} — GeoPulse{% endblock %}
+
+{% block extra_head %}
+<style>
+/* Gap Analysis page-local styles */
+.gap-threshold-tabs { display:flex; gap:6px; margin-bottom:18px; }
+.gap-threshold-tab {
+  padding:7px 18px; border-radius:6px; border:1px solid var(--border);
+  background:#fff; cursor:pointer; font-size:0.85rem; font-weight:600;
+  color:#64748b; text-decoration:none; transition:background 0.15s,color 0.15s;
+}
+.gap-threshold-tab.active { background:#2563eb; color:#fff; border-color:#2563eb; }
+.gap-threshold-tab:hover:not(.active) { background:#eff6ff; color:#2563eb; }
+
+.gap-cat-filter { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:18px; }
+.gap-cat-chip {
+  display:inline-flex; align-items:center; gap:5px;
+  padding:5px 12px; border-radius:20px; border:1.5px solid #cbd5e1;
+  background:#f8fafc; cursor:pointer; font-size:0.82rem; font-weight:500;
+  color:#334155; user-select:none; transition:all 0.15s;
+}
+.gap-cat-chip.selected { background:#eff6ff; border-color:#2563eb; color:#1d4ed8; }
+.gap-cat-chip input[type=checkbox] { display:none; }
+
+.gap-coverage-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:14px; margin-bottom:22px; }
+.gap-coverage-card {
+  background:#fff; border:1px solid var(--border); border-radius:10px;
+  padding:16px 18px; position:relative; overflow:hidden;
+}
+.gap-coverage-card::before {
+  content:''; position:absolute; top:0; left:0; right:0; height:3px;
+}
+.gap-cov-parks::before   { background:#10B981; }
+.gap-cov-transit::before { background:#3B82F6; }
+.gap-cov-education::before { background:#8B5CF6; }
+.gap-cov-healthcare::before { background:#EF4444; }
+.gap-cov-civic::before   { background:#F59E0B; }
+.gap-cov-label { font-size:0.72rem; font-weight:600; text-transform:uppercase; letter-spacing:.06em; color:#94a3b8; margin-bottom:4px; }
+.gap-cov-pct { font-size:1.75rem; font-weight:700; color:#1e293b; line-height:1; margin-bottom:3px; }
+.gap-cov-subtext { font-size:0.78rem; color:#64748b; }
+.gap-cov-bar-bg { margin-top:8px; height:5px; border-radius:3px; background:#e2e8f0; overflow:hidden; }
+.gap-cov-bar-fill { height:100%; border-radius:3px; transition:width 0.4s; }
+.gap-cov-parks   .gap-cov-bar-fill { background:#10B981; }
+.gap-cov-transit .gap-cov-bar-fill { background:#3B82F6; }
+.gap-cov-education .gap-cov-bar-fill { background:#8B5CF6; }
+.gap-cov-healthcare .gap-cov-bar-fill { background:#EF4444; }
+.gap-cov-civic   .gap-cov-bar-fill { background:#F59E0B; }
+
+.band-chart-wrap { background:#fff; border:1px solid var(--border); border-radius:10px; padding:18px 20px; margin-bottom:22px; }
+.band-chart-wrap h3 { font-size:0.95rem; font-weight:600; color:#1e293b; margin-bottom:12px; }
+.band-row { display:flex; align-items:center; gap:10px; margin-bottom:8px; font-size:0.82rem; }
+.band-label { width:90px; color:#64748b; font-weight:500; flex-shrink:0; }
+.band-bar-track { flex:1; height:14px; background:#f1f5f9; border-radius:4px; overflow:hidden; display:flex; }
+.band-seg { height:100%; transition:width 0.4s; }
+.band-seg-0  { background:#10B981; }
+.band-seg-1  { background:#A7F3D0; }
+.band-seg-2  { background:#FDE68A; }
+.band-seg-3  { background:#FCA5A5; }
+.band-legend { display:flex; gap:14px; margin-top:10px; flex-wrap:wrap; }
+.band-legend-item { display:flex; align-items:center; gap:5px; font-size:0.76rem; color:#475569; }
+.band-legend-dot { width:10px; height:10px; border-radius:2px; flex-shrink:0; }
+
+.gap-map-section { background:#fff; border:1px solid var(--border); border-radius:10px; overflow:hidden; margin-bottom:22px; }
+.gap-map-header { padding:14px 18px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; }
+.gap-map-header h3 { font-size:0.95rem; font-weight:600; color:#1e293b; margin:0; }
+#gap-map { height:420px; }
+.gap-choropleth-legend {
+  position:absolute; bottom:28px; right:14px; z-index:900;
+  background:rgba(255,255,255,0.93); border:1px solid #cbd5e1;
+  border-radius:8px; padding:10px 14px; font-size:0.78rem; min-width:120px;
+}
+.gap-legend-row { display:flex; align-items:center; gap:7px; margin-bottom:5px; }
+.gap-legend-swatch { width:14px; height:14px; border-radius:3px; flex-shrink:0; }
+.gap-legend-title { font-weight:600; font-size:0.76rem; color:#334155; margin-bottom:6px; }
+
+.gap-inspector-panel {
+  background:#fff; border:1px solid var(--border); border-radius:10px;
+  padding:16px 18px; margin-bottom:22px; min-height:60px;
+}
+.gap-inspector-panel h3 { font-size:0.9rem; font-weight:600; color:#1e293b; margin-bottom:8px; }
+.gap-inspector-empty { color:#94a3b8; font-size:0.84rem; font-style:italic; }
+.gap-inspector-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.gap-inspector-row { font-size:0.83rem; }
+.gap-inspector-row dt { color:#94a3b8; font-size:0.74rem; font-weight:600; text-transform:uppercase; letter-spacing:.05em; }
+.gap-inspector-row dd { color:#1e293b; font-weight:500; margin:2px 0 0; }
+.gap-inspector-cats { margin-top:10px; }
+.gap-inspector-cat-row { display:flex; align-items:center; gap:8px; font-size:0.82rem; padding:4px 0; border-top:1px solid #f1f5f9; }
+.gap-inspector-cat-name { width:90px; color:#475569; font-weight:500; flex-shrink:0; }
+.gap-status-pill { padding:2px 8px; border-radius:10px; font-size:0.74rem; font-weight:600; }
+.gap-status-pill.covered   { background:#d1fae5; color:#065f46; }
+.gap-status-pill.underserved { background:#fee2e2; color:#991b1b; }
+.gap-status-pill.unknown   { background:#f1f5f9; color:#64748b; }
+
+.gap-table-section { background:#fff; border:1px solid var(--border); border-radius:10px; overflow:hidden; margin-bottom:22px; }
+.gap-table-header { padding:14px 18px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; }
+.gap-table-header h3 { font-size:0.95rem; font-weight:600; color:#1e293b; margin:0; }
+.gap-table { width:100%; border-collapse:collapse; font-size:0.83rem; }
+.gap-table th { padding:8px 14px; text-align:left; color:#64748b; font-weight:600; font-size:0.76rem; text-transform:uppercase; letter-spacing:.04em; border-bottom:1px solid var(--border); background:#f8fafc; }
+.gap-table td { padding:9px 14px; border-bottom:1px solid #f1f5f9; color:#334155; vertical-align:middle; }
+.gap-table tr:last-child td { border-bottom:none; }
+.gap-table tr:hover td { background:#f8fafc; cursor:pointer; }
+.gap-table .gap-count-badge { display:inline-block; width:22px; height:22px; border-radius:50%; font-weight:700; font-size:0.76rem; text-align:center; line-height:22px; }
+.gap-count-0 { background:#d1fae5; color:#065f46; }
+.gap-count-1 { background:#fef3c7; color:#92400e; }
+.gap-count-2 { background:#ffedd5; color:#9a3412; }
+.gap-count-3 { background:#fee2e2; color:#991b1b; }
+.gap-count-4, .gap-count-5 { background:#fce7f3; color:#9d174d; }
+
+.gap-loading { display:none; padding:40px; text-align:center; color:#94a3b8; }
+.gap-loading.visible { display:block; }
+.gap-error-banner { background:#fef2f2; border:1px solid #fecaca; color:#991b1b; border-radius:8px; padding:12px 16px; margin-bottom:14px; display:none; }
+.gap-error-banner.visible { display:block; }
+
+.methodology-box {
+  background:#fffbeb; border:1px solid #fde68a; border-radius:8px;
+  padding:14px 18px; font-size:0.80rem; color:#78350f; margin-bottom:22px;
+}
+.methodology-box h4 { font-size:0.85rem; font-weight:600; margin-bottom:6px; }
+.methodology-box ul { margin:0; padding-left:16px; }
+.methodology-box li { margin-bottom:3px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-narrow">
+
+  <!-- Page Header -->
+  <div class="page-header" style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:12px;">
+    <div>
+      <div style="display:flex; align-items:center; gap:10px; margin-bottom:4px;">
+        <a href="{% url 'analysis_results' run.pk %}" style="color:#64748b; font-size:0.82rem; text-decoration:none;">
+          ← Run #{{ run.pk }}
+        </a>
+      </div>
+      <h1 class="page-title">Infrastructure Gap Analysis</h1>
+      <p class="page-subtitle">
+        {{ study_area.name }} &bull; Run #{{ run.pk }} &bull;
+        {{ run.completed_at|date:"d M Y" }}
+      </p>
+    </div>
+    <!-- Export buttons -->
+    <div style="display:flex; gap:8px;">
+      <a id="export-csv-btn" href="/api/v1/analysis-runs/{{ run.pk }}/gaps/export/?format=csv&threshold={{ threshold }}&categories={% for c in selected_categories %}{{ c }}{% if not forloop.last %},{% endif %}{% endfor %}" class="btn-secondary" style="font-size:0.78rem;">
+        ↓ CSV
+      </a>
+      <a id="export-geojson-btn" href="/api/v1/analysis-runs/{{ run.pk }}/gaps/export/?format=geojson&threshold={{ threshold }}&categories={% for c in selected_categories %}{{ c }}{% if not forloop.last %},{% endif %}{% endfor %}" class="btn-secondary" style="font-size:0.78rem;">
+        ↓ GeoJSON
+      </a>
+    </div>
+  </div>
+
+  <!-- Threshold Tabs -->
+  <div class="gap-threshold-tabs" id="threshold-tabs">
+    {% for t in available_thresholds %}
+    <a href="?threshold={{ t }}{% for c in selected_categories %}&category={{ c }}{% endfor %}"
+       class="gap-threshold-tab {% if threshold == t %}active{% endif %}"
+       data-threshold="{{ t }}">
+      {{ t }} min
+    </a>
+    {% endfor %}
+  </div>
+
+  <!-- Category Filter -->
+  <form id="cat-filter-form" method="get" action="">
+    <input type="hidden" name="threshold" value="{{ threshold }}">
+    <div class="gap-cat-filter">
+      {% for cat in available_categories %}
+      <label class="gap-cat-chip {% if cat in selected_categories %}selected{% endif %}">
+        <input type="checkbox" name="category" value="{{ cat }}"
+               {% if cat in selected_categories %}checked{% endif %}
+               onchange="this.closest('form').submit()">
+        {{ cat|capfirst }}
+      </label>
+      {% endfor %}
+    </div>
+  </form>
+
+  <!-- Error Banner -->
+  <div class="gap-error-banner" id="gap-error"></div>
+
+  <!-- Coverage Cards -->
+  <div class="gap-coverage-grid" id="coverage-grid">
+    {% for cat in selected_categories %}
+    <div class="gap-coverage-card gap-cov-{{ cat }}" data-cat="{{ cat }}">
+      <div class="gap-cov-label">{{ cat|capfirst }}</div>
+      <div class="gap-cov-pct" id="cov-pct-{{ cat }}">—</div>
+      <div class="gap-cov-subtext" id="cov-sub-{{ cat }}">Loading…</div>
+      <div class="gap-cov-bar-bg"><div class="gap-cov-bar-fill" id="cov-bar-{{ cat }}" style="width:0%"></div></div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <!-- Marginal Band Chart -->
+  <div class="band-chart-wrap">
+    <h3>Population by Travel Time Band</h3>
+    <div id="band-chart-body">
+      {% for cat in selected_categories %}
+      <div class="band-row" id="band-row-{{ cat }}">
+        <span class="band-label">{{ cat|capfirst }}</span>
+        <div class="band-bar-track" id="band-track-{{ cat }}">
+          <div class="band-seg band-seg-0" id="band-05-{{ cat }}" style="width:0%" title="0–5 min"></div>
+          <div class="band-seg band-seg-1" id="band-510-{{ cat }}" style="width:0%" title="5–10 min"></div>
+          <div class="band-seg band-seg-2" id="band-1015-{{ cat }}" style="width:0%" title="10–15 min"></div>
+          <div class="band-seg band-seg-3" id="band-gt15-{{ cat }}" style="width:0%" title=">15 min / unrouted"></div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="band-legend">
+      <span class="band-legend-item"><span class="band-legend-dot" style="background:#10B981"></span>0–5 min</span>
+      <span class="band-legend-item"><span class="band-legend-dot" style="background:#A7F3D0"></span>5–10 min</span>
+      <span class="band-legend-item"><span class="band-legend-dot" style="background:#FDE68A"></span>10–15 min</span>
+      <span class="band-legend-item"><span class="band-legend-dot" style="background:#FCA5A5"></span>&gt;15 min / unrouted</span>
+    </div>
+  </div>
+
+  <!-- Choropleth Map -->
+  <div class="gap-map-section">
+    <div class="gap-map-header">
+      <h3>Multi-Category Deprivation Map</h3>
+      <span style="font-size:0.78rem; color:#94a3b8;">Click a cell to inspect</span>
+    </div>
+    <div style="position:relative;">
+      <div id="gap-map"></div>
+      <div class="gap-choropleth-legend" id="gap-legend">
+        <div class="gap-legend-title">Gap Count</div>
+        <div class="gap-legend-row"><span class="gap-legend-swatch" style="background:#10B981"></span>0 gaps (fully covered)</div>
+        <div class="gap-legend-row"><span class="gap-legend-swatch" style="background:#F59E0B"></span>1 gap</div>
+        <div class="gap-legend-row"><span class="gap-legend-swatch" style="background:#EA580C"></span>2 gaps</div>
+        <div class="gap-legend-row"><span class="gap-legend-swatch" style="background:#E11D48"></span>3+ gaps</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Cell Inspector -->
+  <div class="gap-inspector-panel" id="gap-inspector">
+    <h3>Cell Inspector</h3>
+    <p class="gap-inspector-empty" id="inspector-empty">Click a cell on the map or a row in the table below to inspect it.</p>
+    <div id="inspector-content" style="display:none;"></div>
+  </div>
+
+  <!-- Ranked Underserved Cells Table -->
+  <div class="gap-table-section">
+    <div class="gap-table-header">
+      <h3>Top Underserved Cells</h3>
+      <span id="table-count" style="font-size:0.8rem; color:#94a3b8;"></span>
+    </div>
+    <div id="gap-table-loading" class="gap-loading">Loading cells…</div>
+    <div id="gap-table-wrap" style="overflow-x:auto; display:none;">
+      <table class="gap-table" id="gap-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Cell</th>
+            <th>Population</th>
+            <th>Gaps</th>
+            <th>Deprivation Score</th>
+            {% for cat in selected_categories %}
+            <th>{{ cat|capfirst }}</th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody id="gap-table-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Methodology Box -->
+  <div class="methodology-box">
+    <h4>Methodology &amp; Data Quality Disclosures</h4>
+    <ul>
+      <li><strong>Coverage definition:</strong> A cell is "covered" for a category when min pedestrian routing time ≤ {{ threshold }} minutes and status is not <em>beyond_threshold</em>.</li>
+      <li><strong>Population denominator:</strong> Eligible population = all cells with GHS-POP population &gt; 0 within the study area. NoData cells are excluded at ingestion.</li>
+      <li><strong>Time bands:</strong> Mutually exclusive — 0–5 min, &gt;5–10 min, &gt;10–15 min, &gt;15 min/unrouted. No double counting.</li>
+      <li><strong>Deprivation score:</strong> Weighted sum of underserved category flags, normalized to [0, 1]. Equal weights (1.0 per category) used unless a custom profile specifies otherwise. Distinct from composite opportunity score.</li>
+      <li><strong>Population figures</strong> are modelled estimates from GHS-POP R2023A (JRC, European Commission) calibrated to UN 2025 projections. Partial-pixel values are area-weighted under a uniform-within-cell assumption.</li>
+      <li><strong>Routing</strong> uses Valhalla pedestrian network traversal on OpenStreetMap data (© OpenStreetMap contributors, ODbL). Missing/unroutable origins remain unrouted and are classified as beyond-threshold — never coerced to 0 minutes.</li>
+      <li><strong>Pilot area:</strong> Noida Sector 62 rectangular window. Results are not representative of the wider Noida UA.</li>
+    </ul>
+  </div>
+
+</div><!-- /.container-narrow -->
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+(function () {
+  'use strict';
+
+  const RUN_ID    = {{ run.pk }};
+  const THRESHOLD = {{ threshold }};
+  const CATEGORIES = {{ selected_categories|safe }};
+  const API_BASE  = '/api/v1/analysis-runs/' + RUN_ID;
+
+  /* ── Gap colour scale ───────────────────────────────────── */
+  function gapColor(n) {
+    if (n === 0) return '#10B981';
+    if (n === 1) return '#F59E0B';
+    if (n === 2) return '#EA580C';
+    return '#E11D48';
+  }
+
+  /* ── Map ────────────────────────────────────────────────── */
+  const map = L.map('gap-map', { zoomControl: true, preferCanvas: true }).setView([28.627, 77.371], 14);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    maxZoom: 19,
+  }).addTo(map);
+
+  let cellLayer = null;
+  let selectedLayer = null;
+
+  /* ── Inspector ──────────────────────────────────────────── */
+  function showInspector(props) {
+    document.getElementById('inspector-empty').style.display = 'none';
+    const el = document.getElementById('inspector-content');
+    el.style.display = 'block';
+
+    const catRows = CATEGORIES.map(cat => {
+      const cs = props.category_statuses ? props.category_statuses[cat] : null;
+      const status = cs ? cs.status : 'unknown';
+      const mins   = cs && cs.min_duration_minutes != null
+                     ? cs.min_duration_minutes.toFixed(1) + ' min'
+                     : '—';
+      const pillClass = status === 'reachable' ? 'covered'
+                      : status === 'unknown'   ? 'unknown'
+                      : 'underserved';
+      return `<div class="gap-inspector-cat-row">
+        <span class="gap-inspector-cat-name">${cat.charAt(0).toUpperCase()+cat.slice(1)}</span>
+        <span class="gap-status-pill ${pillClass}">${status}</span>
+        <span style="color:#64748b; font-size:0.80rem; margin-left:auto;">${mins}</span>
+      </div>`;
+    }).join('');
+
+    el.innerHTML = `
+      <div class="gap-inspector-grid">
+        <dl class="gap-inspector-row"><dt>Grid Cell</dt><dd>${props.grid_key}</dd></dl>
+        <dl class="gap-inspector-row"><dt>Population</dt><dd>${(props.population_count||0).toLocaleString(undefined,{maximumFractionDigits:0})}</dd></dl>
+        <dl class="gap-inspector-row"><dt>Gap Count</dt><dd>${props.gap_count}</dd></dl>
+        <dl class="gap-inspector-row"><dt>Deprivation Score</dt><dd>${(props.weighted_score||0).toFixed(3)}</dd></dl>
+      </div>
+      <div class="gap-inspector-cats">${catRows}</div>`;
+  }
+
+  /* ── Load gap cells (all pages) ─────────────────────────── */
+  async function loadAllCells() {
+    const catParam = CATEGORIES.join(',');
+    let page = 1, allRows = [];
+    const pageSize = 200;
+
+    while (true) {
+      const url = `${API_BASE}/gaps/cells/?threshold=${THRESHOLD}&categories=${catParam}&page=${page}&page_size=${pageSize}`;
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      allRows = allRows.concat(data.features || []);
+      if (!data.pagination.has_next) break;
+      page++;
+    }
+    return allRows;
+  }
+
+  /* ── Load summary (coverage + bands) ───────────────────── */
+  async function loadSummary() {
+    const catParam = CATEGORIES.join(',');
+    const url = `${API_BASE}/gaps/?threshold=${THRESHOLD}&categories=${catParam}`;
+    const resp = await fetch(url);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    return resp.json();
+  }
+
+  /* ── Render coverage cards ──────────────────────────────── */
+  function renderCoverageCards(coverage) {
+    for (const cat of CATEGORIES) {
+      const d = coverage[cat];
+      if (!d) continue;
+      const pctEl  = document.getElementById('cov-pct-' + cat);
+      const subEl  = document.getElementById('cov-sub-' + cat);
+      const barEl  = document.getElementById('cov-bar-' + cat);
+      if (pctEl) pctEl.textContent = d.covered_pct.toFixed(1) + '%';
+      if (subEl) subEl.textContent =
+        (d.covered_population).toLocaleString(undefined,{maximumFractionDigits:0}) + ' / ' +
+        (d.eligible_population).toLocaleString(undefined,{maximumFractionDigits:0}) + ' residents';
+      if (barEl) barEl.style.width = Math.min(100, d.covered_pct) + '%';
+    }
+  }
+
+  /* ── Render marginal bands ──────────────────────────────── */
+  function renderBands(bands) {
+    for (const cat of CATEGORIES) {
+      const b = bands[cat];
+      if (!b) continue;
+      const total = (b['0_5'].pct||0) + (b['5_10'].pct||0) + (b['10_15'].pct||0) + (b['gt_15'].pct||0);
+      const scale = total > 0 ? 100 / total : 0;
+      const set = (id, pct) => {
+        const el = document.getElementById(id + cat);
+        if (el) el.style.width = (pct * scale).toFixed(2) + '%';
+      };
+      set('band-05-',   b['0_5'].pct||0);
+      set('band-510-',  b['5_10'].pct||0);
+      set('band-1015-', b['10_15'].pct||0);
+      set('band-gt15-', b['gt_15'].pct||0);
+    }
+  }
+
+  /* ── Render choropleth map ──────────────────────────────── */
+  function renderMap(features) {
+    if (cellLayer) { map.removeLayer(cellLayer); cellLayer = null; }
+
+    cellLayer = L.geoJSON({ type:'FeatureCollection', features }, {
+      pointToLayer(f, latlng) {
+        const gc = f.properties.gap_count || 0;
+        return L.circleMarker(latlng, {
+          radius: 7,
+          fillColor: gapColor(gc),
+          color: '#fff',
+          weight: 1,
+          fillOpacity: 0.85,
+        });
+      },
+      onEachFeature(f, layer) {
+        layer.on('click', () => {
+          showInspector(f.properties);
+          highlightRow(f.properties.grid_key);
+          if (selectedLayer) selectedLayer.setStyle({ weight:1, color:'#fff' });
+          layer.setStyle({ weight:3, color:'#1e293b' });
+          selectedLayer = layer;
+        });
+      },
+    }).addTo(map);
+
+    if (features.length > 0) {
+      try { map.fitBounds(cellLayer.getBounds(), { padding:[10,10] }); } catch(e) {}
+    }
+  }
+
+  /* ── Render ranked table (top 20 underserved) ───────────── */
+  function renderTable(features) {
+    const underserved = features.filter(f => f.properties.gap_count > 0);
+    underserved.sort((a,b) => b.properties.gap_count - a.properties.gap_count ||
+                               a.properties.grid_key.localeCompare(b.properties.grid_key));
+    const top = underserved.slice(0, 20);
+
+    document.getElementById('table-count').textContent =
+      `${underserved.length} underserved of ${features.length} cells`;
+
+    const tbody = document.getElementById('gap-table-body');
+    tbody.innerHTML = '';
+
+    top.forEach((f, i) => {
+      const p = f.properties;
+      const gc = p.gap_count || 0;
+      const catCells = CATEGORIES.map(cat => {
+        const cs = p.category_statuses ? p.category_statuses[cat] : null;
+        if (!cs) return '<td style="color:#94a3b8">—</td>';
+        const mins = cs.min_duration_minutes != null
+          ? cs.min_duration_minutes.toFixed(1) + 'm'
+          : '×';
+        const color = cs.status === 'reachable' ? '#10B981' : '#E11D48';
+        return `<td style="color:${color}; font-weight:600;">${mins}</td>`;
+      }).join('');
+
+      const tr = document.createElement('tr');
+      tr.dataset.gridKey = p.grid_key;
+      tr.innerHTML = `
+        <td style="color:#94a3b8">${i+1}</td>
+        <td style="font-family:monospace; font-size:0.78rem;">${p.grid_key}</td>
+        <td>${(p.population_count||0).toLocaleString(undefined,{maximumFractionDigits:0})}</td>
+        <td><span class="gap-count-badge gap-count-${Math.min(gc,4)}">${gc}</span></td>
+        <td>${(p.weighted_score||0).toFixed(3)}</td>
+        ${catCells}`;
+      tr.addEventListener('click', () => {
+        showInspector(p);
+        highlightRow(p.grid_key);
+        // Pan map to this feature
+        if (f.geometry && f.geometry.coordinates) {
+          map.panTo([f.geometry.coordinates[1], f.geometry.coordinates[0]]);
+        }
+      });
+      tbody.appendChild(tr);
+    });
+
+    document.getElementById('gap-table-loading').style.display = 'none';
+    document.getElementById('gap-table-wrap').style.display = 'block';
+  }
+
+  function highlightRow(gridKey) {
+    document.querySelectorAll('#gap-table-body tr').forEach(tr => {
+      tr.style.background = tr.dataset.gridKey === gridKey ? '#eff6ff' : '';
+    });
+  }
+
+  /* ── Update export link hrefs on threshold/cat changes ─── */
+  function updateExportLinks() {
+    const catParam = CATEGORIES.join(',');
+    const base = `/api/v1/analysis-runs/${RUN_ID}/gaps/export/?threshold=${THRESHOLD}&categories=${catParam}`;
+    const csvBtn = document.getElementById('export-csv-btn');
+    const geoBtn = document.getElementById('export-geojson-btn');
+    if (csvBtn) csvBtn.href = base + '&format=csv';
+    if (geoBtn) geoBtn.href = base + '&format=geojson';
+  }
+
+  /* ── Bootstrap ──────────────────────────────────────────── */
+  async function init() {
+    document.getElementById('gap-table-loading').style.display = 'block';
+    document.getElementById('gap-table-wrap').style.display = 'none';
+    updateExportLinks();
+
+    try {
+      const [features, summary] = await Promise.all([loadAllCells(), loadSummary()]);
+      renderCoverageCards(summary.coverage_summary || {});
+      renderBands(summary.marginal_bands || {});
+      renderMap(features);
+      renderTable(features);
+    } catch (err) {
+      console.error('Gap analysis load error:', err);
+      const errEl = document.getElementById('gap-error');
+      errEl.textContent = 'Failed to load gap analysis data: ' + err.message;
+      errEl.classList.add('visible');
+      document.getElementById('gap-table-loading').style.display = 'none';
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+})();
+</script>
+{% endblock %}

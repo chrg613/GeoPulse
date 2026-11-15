@@ -548,3 +548,51 @@ def profile_delete_view(request: HttpRequest, profile_id: int) -> HttpResponse:
     profile.delete()
     messages.success(request, f"Profile '{name}' deleted successfully.")
     return redirect("profiles")
+
+
+def gap_analysis_view(request: HttpRequest, run_id: int) -> HttpResponse:
+    """Gap Analysis page at /analysis/<run_id>/gaps/ (Phase 2C)."""
+    from apps.accessibility.analysis.gaps import ALLOWED_CATEGORIES, ALLOWED_THRESHOLDS
+
+    run = get_object_or_404(AnalysisRun, pk=run_id, status=AnalysisRun.Status.SUCCEEDED)
+    all_study_areas = StudyArea.objects.all().order_by("name")
+
+    # Threshold param
+    try:
+        threshold = int(request.GET.get("threshold", 15))
+    except (TypeError, ValueError):
+        threshold = 15
+    if threshold not in ALLOWED_THRESHOLDS:
+        threshold = 15
+
+    # Available categories from the run's stored summary_metrics
+    available_categories = sorted(
+        (run.summary_metrics.get("categories") or {}).keys()
+    )
+    if not available_categories:
+        # Fallback: infer from first result row
+        first = CellAccessibilityResult.objects.filter(run=run).first()
+        if first and first.category_results:
+            available_categories = sorted(first.category_results.keys())
+
+    # Selected categories from query string
+    selected_cats = request.GET.getlist("category")
+    if not selected_cats:
+        selected_cats = available_categories
+    else:
+        # Validate against available
+        selected_cats = [c for c in selected_cats if c in available_categories]
+        if not selected_cats:
+            selected_cats = available_categories
+
+    context = {
+        "run": run,
+        "study_area": run.study_area,
+        "all_study_areas": all_study_areas,
+        "threshold": threshold,
+        "available_thresholds": sorted(ALLOWED_THRESHOLDS),
+        "available_categories": available_categories,
+        "selected_categories": selected_cats,
+        "nav_active": "analyze",
+    }
+    return render(request, "gap_analysis.html", context)

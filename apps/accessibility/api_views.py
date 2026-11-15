@@ -16,6 +16,13 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from apps.accessibility.analysis.engine import AccessibilityAnalysisEngine
+from apps.accessibility.analysis.gaps import (
+    compute_coverage_summary,
+    compute_marginal_bands,
+    compute_cell_deprivation,
+    compute_study_area_summary,
+    validate_gap_request,
+)
 from apps.accessibility.models import (
     AnalysisProfile,
     AnalysisRun,
@@ -1258,3 +1265,276 @@ def profiles_collection(request: HttpRequest) -> JsonResponse:
         },
         status=201,
     )
+
+
+# ---------------------------------------------------------------------------
+# 8. Infrastructure Gap Analysis (Phase 2C)
+# ---------------------------------------------------------------------------
+
+
+def _parse_categories(raw: str | None) -> list[str] | None:
+    """Parse a comma-separated category string, or return None for 'all'."""
+    if not raw:
+        return None
+    return [c.strip() for c in raw.split(",") if c.strip()]
+
+
+@require_GET
+def analysis_run_gaps(request: HttpRequest, run_id: int) -> JsonResponse:
+    """GET /api/v1/analysis-runs/<id>/gaps/
+
+    Query params:
+        threshold=5|10|15  (default 15)
+        categories=parks,transit,...  (default: all in run)
+
+    Returns coverage summary, marginal bands, and study-area summary.
+    """
+    try:
+        run = AnalysisRun.objects.select_related("study_area").get(pk=run_id)
+    except AnalysisRun.DoesNotExist:
+        return _error_response(f"AnalysisRun {run_id} not found", 404, "not_found")
+
+    if run.status != AnalysisRun.Status.SUCCEEDED:
+        return _error_response(
+            f"AnalysisRun {run_id} has status '{run.status}'; only SUCCEEDED runs can be analysed",
+            409,
+            "run_not_succeeded",
+        )
+
+    threshold_raw = request.GET.get("threshold")
+    cats_raw = _parse_categories(request.GET.get("categories"))
+
+    threshold, categories, err = validate_gap_request(run, threshold_raw, cats_raw)
+    if err:
+        return _error_response(err)
+
+    try:
+        coverage = compute_coverage_summary(run_id, threshold, categories)
+        bands = compute_marginal_bands(run_id, categories)
+        area_summary = compute_study_area_summary(run_id, threshold, categories)
+    except Exception as exc:
+        logger.exception("Gap analysis failed for run %s", run_id)
+        return _error_response(str(exc), 500, "computation_error")
+
+    return JsonResponse(
+        {
+            "run_id": run_id,
+            "study_area": run.study_area.slug,
+            "threshold_minutes": threshold,
+            "categories": categories,
+            "coverage_summary": coverage,
+            "marginal_bands": bands,
+            "area_summary": area_summary,
+            "attribution": {
+                "routing": "© OpenStreetMap contributors, ODbL",
+                "population": (
+                    "GHS-POP R2023A (JRC, European Commission) calibrated to "
+                    "UN 2025 projections. Area-weighted uniform-within-cell allocation."
+                ),
+            },
+        }
+    )
+
+
+@require_GET
+def analysis_run_gaps_cells(request: HttpRequest, run_id: int) -> JsonResponse:
+    """GET /api/v1/analysis-runs/<id>/gaps/cells/
+
+    Query params:
+        threshold=5|10|15  (default 15)
+        categories=parks,transit,...
+        page=1  (default 1)
+        page_size=50  (default 50, max 200)
+
+    Returns paginated GeoJSON FeatureCollection of gap cells with deprivation flags.
+    """
+    try:
+        run = AnalysisRun.objects.select_related("study_area").get(pk=run_id)
+    except AnalysisRun.DoesNotExist:
+        return _error_response(f"AnalysisRun {run_id} not found", 404, "not_found")
+
+    if run.status != AnalysisRun.Status.SUCCEEDED:
+        return _error_response(
+            f"AnalysisRun {run_id} has status '{run.status}'; only SUCCEEDED runs can be analysed",
+            409,
+            "run_not_succeeded",
+        )
+
+    threshold_raw = request.GET.get("threshold")
+    cats_raw = _parse_categories(request.GET.get("categories"))
+
+    threshold, categories, err = validate_gap_request(run, threshold_raw, cats_raw)
+    if err:
+        return _error_response(err)
+
+    # Pagination
+    try:
+        page = max(1, int(request.GET.get("page", 1)))
+    except (TypeError, ValueError):
+        page = 1
+    try:
+        page_size = min(200, max(1, int(request.GET.get("page_size", 50))))
+    except (TypeError, ValueError):
+        page_size = 50
+
+    try:
+        rows = compute_cell_deprivation(run_id, threshold, categories)
+    except Exception as exc:
+        logger.exception("Gap cell deprivation failed for run %s", run_id)
+        return _error_response(str(exc), 500, "computation_error")
+
+    paginator = Paginator(rows, page_size)
+    page_obj = paginator.get_page(page)
+
+    features = []
+    for row in page_obj.object_list:
+        centroid = row["geometry_centroid"]
+        geom = (
+            {"type": "Point", "coordinates": centroid}
+            if centroid
+            else None
+        )
+        features.append(
+            {
+                "type": "Feature",
+                "geometry": geom,
+                "properties": {
+                    "grid_cell_id": row["grid_cell_id"],
+                    "grid_key": row["grid_key"],
+                    "population_count": row["population_count"],
+                    "gap_count": row["gap_count"],
+                    "weighted_score": row["weighted_score"],
+                    "category_statuses": row["category_statuses"],
+                },
+            }
+        )
+
+    return JsonResponse(
+        {
+            "type": "FeatureCollection",
+            "features": features,
+            "pagination": {
+                "page": page,
+                "page_size": page_size,
+                "total_count": len(rows),
+                "total_pages": paginator.num_pages,
+                "has_next": page_obj.has_next(),
+                "has_previous": page_obj.has_previous(),
+            },
+            "query": {
+                "run_id": run_id,
+                "threshold_minutes": threshold,
+                "categories": categories,
+            },
+        }
+    )
+
+
+@require_GET
+def analysis_run_gaps_export(request: HttpRequest, run_id: int) -> HttpResponse:
+    """GET /api/v1/analysis-runs/<id>/gaps/export/
+
+    Query params:
+        format=csv|geojson  (default csv)
+        threshold=5|10|15
+        categories=parks,transit,...
+
+    Returns full (unpaginated) export of gap cell data.
+    """
+    try:
+        run = AnalysisRun.objects.select_related("study_area").get(pk=run_id)
+    except AnalysisRun.DoesNotExist:
+        return _error_response(f"AnalysisRun {run_id} not found", 404, "not_found")
+
+    if run.status != AnalysisRun.Status.SUCCEEDED:
+        return _error_response(
+            f"AnalysisRun {run_id} has status '{run.status}'; only SUCCEEDED runs can be analysed",
+            409,
+            "run_not_succeeded",
+        )
+
+    export_format = request.GET.get("format", "csv").lower()
+    if export_format not in {"csv", "geojson"}:
+        return _error_response("format must be 'csv' or 'geojson'")
+
+    threshold_raw = request.GET.get("threshold")
+    cats_raw = _parse_categories(request.GET.get("categories"))
+
+    threshold, categories, err = validate_gap_request(run, threshold_raw, cats_raw)
+    if err:
+        return _error_response(err)
+
+    try:
+        rows = compute_cell_deprivation(run_id, threshold, categories)
+    except Exception as exc:
+        logger.exception("Gap export failed for run %s", run_id)
+        return _error_response(str(exc), 500, "computation_error")
+
+    slug = run.study_area.slug
+    filename_base = f"geopulse_gaps_{slug}_run{run_id}_t{threshold}"
+
+    if export_format == "geojson":
+        features = []
+        for row in rows:
+            centroid = row["geometry_centroid"]
+            geom = {"type": "Point", "coordinates": centroid} if centroid else None
+            props = {
+                "grid_key": row["grid_key"],
+                "population_count": row["population_count"],
+                "gap_count": row["gap_count"],
+                "weighted_score": row["weighted_score"],
+            }
+            for cat in categories:
+                cs = row["category_statuses"].get(cat, {})
+                props[f"{cat}_status"] = cs.get("status", "unknown")
+                props[f"{cat}_min_minutes"] = cs.get("min_duration_minutes")
+            features.append({"type": "Feature", "geometry": geom, "properties": props})
+
+        collection = {
+            "type": "FeatureCollection",
+            "features": features,
+            "metadata": {
+                "run_id": run_id,
+                "study_area": slug,
+                "threshold_minutes": threshold,
+                "categories": categories,
+                "total_features": len(features),
+                "attribution": "© OpenStreetMap contributors, ODbL | GHS-POP R2023A (JRC)",
+            },
+        }
+        response = HttpResponse(
+            json.dumps(collection, indent=2),
+            content_type="application/geo+json",
+        )
+        response["Content-Disposition"] = f'attachment; filename="{filename_base}.geojson"'
+        return response
+
+    # CSV export
+    import io
+    output = io.StringIO()
+    writer = csv.writer(output)
+
+    header = ["grid_key", "population_count", "gap_count", "weighted_score"]
+    for cat in categories:
+        header += [f"{cat}_status", f"{cat}_min_minutes"]
+    header += ["centroid_lon", "centroid_lat"]
+    writer.writerow(header)
+
+    for row in rows:
+        centroid = row["geometry_centroid"] or [None, None]
+        line = [
+            row["grid_key"],
+            row["population_count"],
+            row["gap_count"],
+            row["weighted_score"],
+        ]
+        for cat in categories:
+            cs = row["category_statuses"].get(cat, {})
+            line += [cs.get("status", "unknown"), cs.get("min_duration_minutes")]
+        line += [centroid[0], centroid[1]]
+        writer.writerow(line)
+
+    csv_content = output.getvalue()
+    response = HttpResponse(csv_content, content_type="text/csv")
+    response["Content-Disposition"] = f'attachment; filename="{filename_base}.csv"'
+    return response
