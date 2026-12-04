@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% block title %}Report Centre — GeoPulse{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1 class="page-title">Report Centre</h1>
+  <p class="page-subtitle">Download, regenerate or delete your generated PDF reports.</p>
+</div>
+
+<!-- Status filter -->
+<div style="margin-bottom:16px;display:flex;gap:8px;flex-wrap:wrap;">
+  <a href="{% url 'report_centre' %}" class="badge {% if not status_filter %}badge-info{% else %}badge-default{% endif %}" style="text-decoration:none;cursor:pointer;">All</a>
+  {% for val, label in status_choices %}
+    <a href="?status={{ val }}" class="badge {% if status_filter == val %}badge-info{% else %}badge-default{% endif %}" style="text-decoration:none;cursor:pointer;">{{ label }}</a>
+  {% endfor %}
+</div>
+
+{% if reports %}
+<table style="width:100%;border-collapse:collapse;font-size:0.85rem;">
+  <thead>
+    <tr>
+      <th style="text-align:left;padding:10px 8px;color:#8b949e;border-bottom:1px solid #30363d;">ID</th>
+      <th style="text-align:left;padding:10px 8px;color:#8b949e;border-bottom:1px solid #30363d;">Type</th>
+      <th style="text-align:left;padding:10px 8px;color:#8b949e;border-bottom:1px solid #30363d;">Status</th>
+      <th style="text-align:left;padding:10px 8px;color:#8b949e;border-bottom:1px solid #30363d;">Size</th>
+      <th style="text-align:left;padding:10px 8px;color:#8b949e;border-bottom:1px solid #30363d;">Created</th>
+      <th style="text-align:left;padding:10px 8px;color:#8b949e;border-bottom:1px solid #30363d;">Actions</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for rpt in reports %}
+    <tr id="report-row-{{ rpt.pk }}">
+      <td style="padding:10px 8px;border-bottom:1px solid #21262d;color:#8b949e;">#{{ rpt.pk }}</td>
+      <td style="padding:10px 8px;border-bottom:1px solid #21262d;">{{ rpt.get_report_type_display }}</td>
+      <td style="padding:10px 8px;border-bottom:1px solid #21262d;">
+        <span class="badge {% if rpt.status == 'succeeded' %}badge-success{% elif rpt.status == 'failed' %}badge-danger{% elif rpt.status == 'running' %}badge-warning{% else %}badge-info{% endif %}"
+              id="status-badge-{{ rpt.pk }}">
+          {{ rpt.status }}
+        </span>
+        {% if rpt.status == 'failed' and rpt.error_message %}
+          <div style="color:#f85149;font-size:0.75rem;margin-top:3px;">{{ rpt.error_message|truncatechars:80 }}</div>
+        {% endif %}
+      </td>
+      <td style="padding:10px 8px;border-bottom:1px solid #21262d;color:#8b949e;">
+        {% if rpt.size_bytes %}{{ rpt.size_bytes|filesizeformat }}{% else %}—{% endif %}
+      </td>
+      <td style="padding:10px 8px;border-bottom:1px solid #21262d;color:#8b949e;">{{ rpt.created_at|date:"M d, Y H:i" }}</td>
+      <td style="padding:10px 8px;border-bottom:1px solid #21262d;">
+        <div style="display:flex;gap:8px;">
+          {% if rpt.status == 'succeeded' %}
+            <a href="/api/v1/reports/{{ rpt.pk }}/download/" class="btn-primary" style="font-size:0.78rem;padding:4px 10px;text-decoration:none;">
+              ↓ Download
+            </a>
+          {% endif %}
+          {% if rpt.status == 'queued' or rpt.status == 'running' %}
+            <button class="btn-primary" style="font-size:0.78rem;padding:4px 10px;background:#6e7681;cursor:default;" disabled>
+              {% if rpt.status == 'running' %}⏳ Running{% else %}⏳ Queued{% endif %}
+            </button>
+          {% endif %}
+          {% if rpt.status == 'failed' or rpt.status == 'succeeded' %}
+            <button onclick="retryReport({{ rpt.pk }})"
+                    class="btn-primary" style="font-size:0.78rem;padding:4px 10px;background:#1f6feb;">
+              ↺ Regenerate
+            </button>
+          {% endif %}
+          {% if rpt.status != 'running' %}
+            <button onclick="deleteReport({{ rpt.pk }})"
+                    style="background:transparent;border:1px solid #f85149;color:#f85149;border-radius:4px;padding:4px 10px;font-size:0.78rem;cursor:pointer;">
+              ✕ Delete
+            </button>
+          {% endif %}
+        </div>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+  <div class="card" style="text-align:center;padding:40px;">
+    <p style="color:#8b949e;">No reports found{% if status_filter %} with status "{{ status_filter }}"{% endif %}.</p>
+    <p style="color:#8b949e;font-size:0.85rem;">Generate a report from any completed analysis run or placement scenario.</p>
+  </div>
+{% endif %}
+
+<script>
+function getCsrf() {
+  return document.cookie.split(';').map(c=>c.trim()).filter(c=>c.startsWith('csrftoken=')).map(c=>c.split('=')[1])[0] || '';
+}
+
+function retryReport(id) {
+  fetch('/api/v1/reports/' + id + '/retry/', {
+    method: 'POST',
+    headers: {'X-CSRFToken': getCsrf(), 'Content-Type': 'application/json'},
+  }).then(r => r.json()).then(data => {
+    if (data.report) {
+      const badge = document.getElementById('status-badge-' + id);
+      if (badge) badge.textContent = data.report.status;
+      pollReport(id);
+    }
+  }).catch(err => alert('Error: ' + err));
+}
+
+function deleteReport(id) {
+  if (!confirm('Delete this report and its PDF file?')) return;
+  fetch('/api/v1/reports/' + id + '/delete/', {
+    method: 'DELETE',
+    headers: {'X-CSRFToken': getCsrf()},
+  }).then(r => {
+    if (r.ok) {
+      const row = document.getElementById('report-row-' + id);
+      if (row) row.remove();
+    }
+  });
+}
+
+function pollReport(id, attempts) {
+  attempts = attempts || 0;
+  if (attempts > 60) return; // give up after ~2 min
+  setTimeout(function() {
+    fetch('/api/v1/reports/' + id + '/')
+      .then(r => r.json())
+      .then(data => {
+        if (!data.report) return;
+        const badge = document.getElementById('status-badge-' + id);
+        if (badge) badge.textContent = data.report.status;
+        if (data.report.status === 'queued' || data.report.status === 'running') {
+          pollReport(id, attempts + 1);
+        } else {
+          // reload to show fresh action buttons
+          location.reload();
+        }
+      });
+  }, 2000);
+}
+
+// Auto-poll any queued or running reports
+document.addEventListener('DOMContentLoaded', function() {
+  {% for rpt in reports %}
+    {% if rpt.status == 'queued' or rpt.status == 'running' %}
+      pollReport({{ rpt.pk }});
+    {% endif %}
+  {% endfor %}
+});
+</script>
+{% endblock %}

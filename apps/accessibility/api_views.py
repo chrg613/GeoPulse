@@ -9,8 +9,9 @@ from typing import Any
 
 from django.contrib.gis.geos import Point, Polygon
 from django.core.paginator import Paginator
-from django.db.models import Count, Prefetch
+from django.db.models import Count, Prefetch, Q
 from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
@@ -75,6 +76,33 @@ def _error_response(message: str, status: int = 400, code: str = "bad_request") 
         },
         status=status,
     )
+
+
+def _can_access_run(user, run: AnalysisRun) -> bool:
+    """Return True if user can access run. Null owner = shared demo run."""
+    if run.owner is None:
+        return True
+    if not user.is_authenticated:
+        return False
+    return run.owner_id == user.pk or user.is_staff
+
+
+def _can_access_scenario(user, scenario) -> bool:
+    """Return True if user can access scenario."""
+    if scenario.owner is None:
+        return _can_access_run(user, scenario.baseline_run)
+    if not user.is_authenticated:
+        return False
+    return scenario.owner_id == user.pk or user.is_staff
+
+
+def _can_access_profile(user, profile: AnalysisProfile) -> bool:
+    """Return True if user can access profile."""
+    if profile.owner is None or profile.is_default:
+        return True
+    if not user.is_authenticated:
+        return False
+    return profile.owner_id == user.pk or user.is_staff
 
 
 # ---------------------------------------------------------------------------
@@ -830,6 +858,11 @@ def analysis_runs_collection(request: HttpRequest) -> JsonResponse:
     if request.method == "GET":
         study_slug = request.GET.get("study_area")
         qs = AnalysisRun.objects.all().order_by("-started_at")
+        if request.user.is_authenticated:
+            qs = qs.filter(Q(owner__isnull=True) | Q(owner=request.user))
+        else:
+            qs = qs.filter(owner__isnull=True)
+
         if study_slug:
             qs = qs.filter(study_area__slug=study_slug)
 
@@ -857,10 +890,27 @@ def analysis_runs_collection(request: HttpRequest) -> JsonResponse:
     except Exception:
         return _error_response("Invalid JSON payload.")
 
-    study_slug = body.get("study_area_slug", "noida-sector-62")
-    study_area = StudyArea.objects.filter(slug=study_slug).first()
-    if not study_area:
-        return _error_response(f"StudyArea '{study_slug}' not found.", status=404)
+    study_slug = body.get("study_area_slug") or body.get("study_area")
+    study_id = body.get("study_area_id") or body.get("study_id")
+    if study_id:
+        study_area = StudyArea.objects.filter(pk=study_id).first()
+        if not study_area:
+            return _error_response(f"StudyArea with ID {study_id} not found.", status=404)
+    elif study_slug:
+        study_area = StudyArea.objects.filter(slug=study_slug).first()
+        if not study_area:
+            return _error_response(f"StudyArea '{study_slug}' not found.", status=404)
+    else:
+        session_slug = request.session.get("active_study_area_slug")
+        study_area = None
+        if session_slug:
+            study_area = StudyArea.objects.filter(slug=session_slug).first()
+        if not study_area:
+            study_area = StudyArea.objects.filter(slug="noida-sector-62").first()
+        if not study_area:
+            study_area = StudyArea.objects.first()
+        if not study_area:
+            return _error_response("No StudyArea available for analysis.", status=400)
 
     dataset_id = body.get("dataset_id")
     pop_dataset = None
@@ -880,6 +930,7 @@ def analysis_runs_collection(request: HttpRequest) -> JsonResponse:
             categories=categories,
             thresholds_minutes=thresholds,
             category_weights=weights,
+            owner=request.user if request.user.is_authenticated else None,
         )
         run = engine.run(dry_run=False)
         return JsonResponse(
@@ -900,7 +951,7 @@ def analysis_runs_collection(request: HttpRequest) -> JsonResponse:
 def analysis_run_detail(request: HttpRequest, run_id: int) -> JsonResponse:
     """GET /api/v1/analysis-runs/<id>/ — status, summary, and provenance manifest."""
     run = AnalysisRun.objects.filter(pk=run_id).select_related("study_area", "population_dataset", "profile").first()
-    if not run:
+    if not run or not _can_access_run(request.user, run):
         return _error_response(f"AnalysisRun with ID {run_id} not found.", status=404, code="not_found")
 
     return JsonResponse(
@@ -924,7 +975,7 @@ def analysis_run_detail(request: HttpRequest, run_id: int) -> JsonResponse:
 def analysis_run_cells_geojson(request: HttpRequest, run_id: int) -> JsonResponse:
     """GET /api/v1/analysis-runs/<id>/cells/ — per-cell scores and times GeoJSON."""
     run = AnalysisRun.objects.filter(pk=run_id).first()
-    if not run:
+    if not run or not _can_access_run(request.user, run):
         return _error_response(f"AnalysisRun with ID {run_id} not found.", status=404, code="not_found")
 
     qs = CellAccessibilityResult.objects.filter(run=run).select_related("grid_cell")
@@ -993,7 +1044,7 @@ def analysis_run_cells_geojson(request: HttpRequest, run_id: int) -> JsonRespons
 def analysis_run_export_csv(request: HttpRequest, run_id: int) -> HttpResponse:
     """GET /api/v1/analysis-runs/<id>/export.csv — downloadable CSV with provenance header."""
     run = AnalysisRun.objects.filter(pk=run_id).select_related("study_area").first()
-    if not run:
+    if not run or not _can_access_run(request.user, run):
         raise Http404(f"AnalysisRun {run_id} not found.")
 
     response = HttpResponse(content_type="text/csv")
@@ -1061,7 +1112,7 @@ def analysis_run_export_csv(request: HttpRequest, run_id: int) -> HttpResponse:
 def analysis_run_export_geojson(request: HttpRequest, run_id: int) -> HttpResponse:
     """GET /api/v1/analysis-runs/<id>/export.geojson — downloadable GeoJSON file."""
     run = AnalysisRun.objects.filter(pk=run_id).select_related("study_area").first()
-    if not run:
+    if not run or not _can_access_run(request.user, run):
         raise Http404(f"AnalysisRun {run_id} not found.")
 
     results = CellAccessibilityResult.objects.filter(run=run).select_related("grid_cell")
@@ -1118,6 +1169,8 @@ def compare_runs(request: HttpRequest) -> JsonResponse:
     try:
         run_a = AnalysisRun.objects.select_related("study_area", "population_dataset", "profile").get(pk=id_a)
         run_b = AnalysisRun.objects.select_related("study_area", "population_dataset", "profile").get(pk=id_b)
+        if not _can_access_run(request.user, run_a) or not _can_access_run(request.user, run_b):
+            return _error_response("One or both analysis runs not found.", status=404)
     except AnalysisRun.DoesNotExist:
         return _error_response("One or both analysis runs not found.", status=404)
 
@@ -1220,7 +1273,12 @@ def compare_runs(request: HttpRequest) -> JsonResponse:
 def profiles_collection(request: HttpRequest) -> JsonResponse:
     """GET (list) or POST (create) analysis profiles."""
     if request.method == "GET":
-        profiles = list(AnalysisProfile.objects.all().order_by("-is_default", "name"))
+        qs = AnalysisProfile.objects.all().order_by("-is_default", "name")
+        if request.user.is_authenticated:
+            qs = qs.filter(Q(owner__isnull=True) | Q(owner=request.user))
+        else:
+            qs = qs.filter(owner__isnull=True)
+        profiles = list(qs)
         data = [
             {
                 "id": p.pk,
@@ -1254,6 +1312,7 @@ def profiles_collection(request: HttpRequest) -> JsonResponse:
         description=description,
         category_weights=weights,
         thresholds_minutes=thresholds,
+        owner=request.user if request.user.is_authenticated else None,
     )
     return JsonResponse(
         {
@@ -1291,6 +1350,8 @@ def analysis_run_gaps(request: HttpRequest, run_id: int) -> JsonResponse:
     """
     try:
         run = AnalysisRun.objects.select_related("study_area").get(pk=run_id)
+        if not _can_access_run(request.user, run):
+            return _error_response(f"AnalysisRun {run_id} not found", 404, "not_found")
     except AnalysisRun.DoesNotExist:
         return _error_response(f"AnalysisRun {run_id} not found", 404, "not_found")
 
@@ -1350,6 +1411,8 @@ def analysis_run_gaps_cells(request: HttpRequest, run_id: int) -> JsonResponse:
     """
     try:
         run = AnalysisRun.objects.select_related("study_area").get(pk=run_id)
+        if not _can_access_run(request.user, run):
+            return _error_response(f"AnalysisRun {run_id} not found", 404, "not_found")
     except AnalysisRun.DoesNotExist:
         return _error_response(f"AnalysisRun {run_id} not found", 404, "not_found")
 
@@ -1443,6 +1506,8 @@ def analysis_run_gaps_export(request: HttpRequest, run_id: int) -> HttpResponse:
     """
     try:
         run = AnalysisRun.objects.select_related("study_area").get(pk=run_id)
+        if not _can_access_run(request.user, run):
+            return _error_response(f"AnalysisRun {run_id} not found", 404, "not_found")
     except AnalysisRun.DoesNotExist:
         return _error_response(f"AnalysisRun {run_id} not found", 404, "not_found")
 
@@ -1538,3 +1603,399 @@ def analysis_run_gaps_export(request: HttpRequest, run_id: int) -> HttpResponse:
     response = HttpResponse(csv_content, content_type="text/csv")
     response["Content-Disposition"] = f'attachment; filename="{filename_base}.csv"'
     return response
+
+
+# ---------------------------------------------------------------------------
+# Phase 2D: Facility Placement Scenario API endpoints
+# ---------------------------------------------------------------------------
+
+
+@require_http_methods(["POST"])
+def placement_scenarios_create(request: HttpRequest, run_id: int) -> JsonResponse:
+    """POST /api/v1/analysis-runs/<run_id>/placement-scenarios/
+
+    Creates and synchronously executes a facility placement scenario.
+
+    Expected JSON body::
+
+        {
+            "category": "parks" | "healthcare" | "education" | "civic",
+            "threshold_minutes": 5 | 10 | 15,
+            "k_facilities": 1-5,
+            "candidates": [[lon, lat], ...]   // 2-25 points
+        }
+
+    Returns the scenario summary on success (201).
+    Returns 400 with structured errors on validation failure.
+    Returns 503 if the study area is too large for synchronous execution.
+    """
+    from apps.accessibility.analysis.placement_service import (
+        PlacementError,
+        PlacementRoutingError,
+        PlacementTooLargeError,
+        PlacementValidationError,
+        run_placement_scenario,
+    )
+    from apps.accessibility.models import FacilityPlacementScenario
+
+    run = get_object_or_404(AnalysisRun, pk=run_id)
+    if not _can_access_run(request.user, run):
+        return _error_response(f"AnalysisRun with ID {run_id} not found.", status=404, code="not_found")
+
+    # Parse JSON body
+    try:
+        body = json.loads(request.body)
+    except (json.JSONDecodeError, TypeError):
+        return _error_response("Request body must be valid JSON.", status=400)
+
+    category = body.get("category", "")
+    threshold_raw = body.get("threshold_minutes")
+    k_raw = body.get("k_facilities")
+    candidates_raw = body.get("candidates", [])
+
+    # Basic type validation before handing off to service
+    errors: dict[str, str] = {}
+    try:
+        threshold = int(threshold_raw)
+    except (TypeError, ValueError):
+        errors["threshold_minutes"] = "Must be an integer: 5, 10, or 15."
+        threshold = 15
+
+    try:
+        k = int(k_raw)
+    except (TypeError, ValueError):
+        errors["k_facilities"] = "Must be an integer between 1 and 5."
+        k = 1
+
+    if not isinstance(candidates_raw, list):
+        errors["candidates"] = "Must be a JSON array of [lon, lat] pairs."
+        candidates_raw = []
+
+    if errors:
+        return JsonResponse(
+            {"error": {"code": "validation_error", "message": "Invalid inputs.", "fields": errors}},
+            status=400,
+        )
+
+    try:
+        scenario, result = run_placement_scenario(
+            baseline_run=run,
+            category=category,
+            threshold_minutes=threshold,
+            k_facilities=k,
+            candidate_coords=candidates_raw,
+            owner=request.user if request.user.is_authenticated else None,
+        )
+    except PlacementValidationError as exc:
+        return JsonResponse(
+            {"error": {"code": "validation_error", "message": str(exc), "fields": exc.errors}},
+            status=400,
+        )
+    except PlacementTooLargeError as exc:
+        return JsonResponse(
+            {"error": {"code": "too_large", "message": str(exc)}},
+            status=503,
+        )
+    except PlacementRoutingError as exc:
+        return JsonResponse(
+            {"error": {"code": "routing_error", "message": str(exc)}},
+            status=502,
+        )
+    except PlacementError as exc:
+        return JsonResponse(
+            {"error": {"code": "placement_error", "message": str(exc)}},
+            status=400,
+        )
+
+    # Build response
+    selections_data = [
+        {
+            "selection_order": s.selection_order,
+            "candidate_id": s.candidate_id,
+            "lon": s.lon,
+            "lat": s.lat,
+            "marginal_population": s.marginal_population,
+            "cumulative_population": s.cumulative_population,
+        }
+        for s in result.selections
+    ]
+
+    return JsonResponse(
+        {
+            "scenario_id": scenario.pk,
+            "status": scenario.status,
+            "summary": scenario.summary,
+            "selections": selections_data,
+            "routing_diagnostics": result.routing_diagnostics,
+            "methodology_note": result.methodology_note,
+        },
+        status=201,
+    )
+
+
+@require_GET
+def placement_scenario_detail(request: HttpRequest, scenario_id: int) -> JsonResponse:
+    """GET /api/v1/placement-scenarios/<scenario_id>/
+
+    Returns scenario status and summary.
+    """
+    from apps.accessibility.models import FacilityPlacementScenario
+
+    scenario = get_object_or_404(FacilityPlacementScenario, pk=scenario_id)
+    if not _can_access_scenario(request.user, scenario):
+        return _error_response(f"Scenario with ID {scenario_id} not found.", status=404, code="not_found")
+
+    selections = list(scenario.selections.select_related("candidate").order_by("selection_order"))
+    selections_data = [
+        {
+            "selection_order": s.selection_order,
+            "candidate_index": s.candidate.candidate_index,
+            "lon": s.candidate.submitted_point.x,
+            "lat": s.candidate.submitted_point.y,
+            "marginal_population": s.marginal_population,
+            "cumulative_population": s.cumulative_population,
+        }
+        for s in selections
+    ]
+
+    candidates = list(scenario.candidates.order_by("candidate_index"))
+    candidates_data = [
+        {
+            "candidate_index": c.candidate_index,
+            "lon": c.submitted_point.x,
+            "lat": c.submitted_point.y,
+            "status": c.status,
+            "rejection_reason": c.rejection_reason or None,
+        }
+        for c in candidates
+    ]
+
+    return JsonResponse(
+        {
+            "scenario_id": scenario.pk,
+            "baseline_run_id": scenario.baseline_run_id,
+            "category": scenario.category,
+            "threshold_minutes": scenario.threshold_minutes,
+            "k_facilities": scenario.k_facilities,
+            "status": scenario.status,
+            "algorithm": scenario.algorithm_version,
+            "created_at": scenario.created_at.isoformat(),
+            "completed_at": scenario.completed_at.isoformat() if scenario.completed_at else None,
+            "summary": scenario.summary,
+            "selections": selections_data,
+            "candidates": candidates_data,
+            "methodology_note": (
+                "Greedy maximum-coverage heuristic. Result depends on the user-supplied "
+                "candidate pool and is not guaranteed to be a globally optimal solution. "
+                "Selected sites are hypothetical pedestrian access points; they do not "
+                "imply land availability, ownership, zoning, planning permission, "
+                "environmental suitability, construction feasibility or cost."
+            ),
+        }
+    )
+
+
+@require_GET
+def placement_scenario_cells(request: HttpRequest, scenario_id: int) -> JsonResponse:
+    """GET /api/v1/placement-scenarios/<scenario_id>/cells/
+
+    Paginated per-cell before/after results with optional GeoJSON output.
+    Query params: page, page_size (max 500), format=geojson
+    """
+    from apps.accessibility.models import FacilityPlacementScenario
+
+    scenario = get_object_or_404(FacilityPlacementScenario, pk=scenario_id)
+    if not _can_access_scenario(request.user, scenario):
+        return _error_response(f"Scenario with ID {scenario_id} not found.", status=404, code="not_found")
+
+    if scenario.status != "succeeded":
+        return _error_response(
+            f"Scenario {scenario_id} has status '{scenario.status}'; "
+            "cell results are only available for succeeded scenarios.",
+            status=400,
+        )
+
+    # Load cell outcomes from first selection record
+    first_sel = scenario.selections.order_by("selection_order").first()
+    cell_outcomes = (first_sel.cell_outcomes if first_sel else []) or []
+
+    # Filter params
+    status_filter = request.GET.get("status")
+    if status_filter:
+        cell_outcomes = [c for c in cell_outcomes if c.get("scenario_status") == status_filter]
+
+    # Pagination
+    try:
+        page = max(1, int(request.GET.get("page", 1)))
+    except (ValueError, TypeError):
+        page = 1
+    try:
+        page_size = min(500, max(1, int(request.GET.get("page_size", 200))))
+    except (ValueError, TypeError):
+        page_size = 200
+
+    paginator = Paginator(cell_outcomes, page_size)
+    page_obj = paginator.get_page(page)
+    page_items = list(page_obj)
+
+    output_format = request.GET.get("format", "json")
+    if output_format == "geojson":
+        features = []
+        for c in page_items:
+            lon, lat = c.get("centroid_lon"), c.get("centroid_lat")
+            if lon is None or lat is None:
+                continue
+            features.append({
+                "type": "Feature",
+                "geometry": {"type": "Point", "coordinates": [lon, lat]},
+                "properties": {
+                    k: v for k, v in c.items()
+                    if k not in ("centroid_lon", "centroid_lat")
+                },
+            })
+        return JsonResponse({
+            "type": "FeatureCollection",
+            "features": features,
+            "pagination": {
+                "page": page,
+                "page_size": page_size,
+                "total_count": paginator.count,
+                "total_pages": paginator.num_pages,
+            },
+        })
+
+    return JsonResponse({
+        "scenario_id": scenario_id,
+        "results": page_items,
+        "pagination": {
+            "page": page,
+            "page_size": page_size,
+            "total_count": paginator.count,
+            "total_pages": paginator.num_pages,
+        },
+    })
+
+
+@require_GET
+def placement_scenario_export(request: HttpRequest, scenario_id: int) -> HttpResponse:
+    """GET /api/v1/placement-scenarios/<scenario_id>/export/?format=csv|geojson
+
+    Exports selected sites and scenario cell outcomes.
+    """
+    from apps.accessibility.models import FacilityPlacementScenario
+
+    scenario = get_object_or_404(FacilityPlacementScenario, pk=scenario_id)
+    if not _can_access_scenario(request.user, scenario):
+        raise Http404(f"Scenario {scenario_id} not found.")
+
+    if scenario.status != "succeeded":
+        return _error_response(
+            f"Scenario {scenario_id} not yet succeeded.", status=400
+        )
+
+    output_format = request.GET.get("format", "csv")
+    filename_base = f"placement_scenario_{scenario_id}"
+
+    selections = list(scenario.selections.select_related("candidate").order_by("selection_order"))
+    first_sel = scenario.selections.order_by("selection_order").first()
+    cell_outcomes = (first_sel.cell_outcomes if first_sel else []) or []
+
+    if output_format == "geojson":
+        features = []
+        # Selected sites
+        for s in selections:
+            features.append({
+                "type": "Feature",
+                "geometry": {
+                    "type": "Point",
+                    "coordinates": [s.candidate.submitted_point.x, s.candidate.submitted_point.y],
+                },
+                "properties": {
+                    "feature_type": "selected_site",
+                    "selection_order": s.selection_order,
+                    "candidate_index": s.candidate.candidate_index,
+                    "marginal_population": s.marginal_population,
+                    "cumulative_population": s.cumulative_population,
+                    "category": scenario.category,
+                    "threshold_minutes": scenario.threshold_minutes,
+                    "hypothetical": True,
+                    "note": (
+                        "Hypothetical access point. Does not imply land availability, "
+                        "ownership, zoning, planning permission or construction feasibility."
+                    ),
+                },
+            })
+        # Cell outcomes
+        for c in cell_outcomes:
+            lon, lat = c.get("centroid_lon"), c.get("centroid_lat")
+            if lon is None or lat is None:
+                continue
+            features.append({
+                "type": "Feature",
+                "geometry": {"type": "Point", "coordinates": [lon, lat]},
+                "properties": {k: v for k, v in c.items() if k not in ("centroid_lon", "centroid_lat")},
+            })
+
+        collection = {
+            "type": "FeatureCollection",
+            "features": features,
+            "properties": {
+                "scenario_id": scenario_id,
+                "category": scenario.category,
+                "threshold_minutes": scenario.threshold_minutes,
+                "k_facilities": scenario.k_facilities,
+                "methodology": "greedy_maximum_coverage_v1",
+                "attribution": (
+                    "GeoPulse | © OpenStreetMap contributors | "
+                    "GHS-POP R2023A (JRC, European Commission). "
+                    "Selected sites are hypothetical and do not imply land suitability."
+                ),
+            },
+        }
+        resp = HttpResponse(
+            json.dumps(collection, indent=2), content_type="application/geo+json"
+        )
+        resp["Content-Disposition"] = f'attachment; filename="{filename_base}.geojson"'
+        return resp
+
+    # CSV export
+    import io
+    output = io.StringIO()
+    writer = csv.writer(output)
+
+    # Header: selected sites section
+    writer.writerow(["# SELECTED SITES (hypothetical access points)"])
+    writer.writerow([
+        "selection_order", "candidate_index", "lon", "lat",
+        "marginal_population", "cumulative_population",
+        "category", "threshold_minutes",
+        "note",
+    ])
+    for s in selections:
+        writer.writerow([
+            s.selection_order,
+            s.candidate.candidate_index,
+            s.candidate.submitted_point.x,
+            s.candidate.submitted_point.y,
+            s.marginal_population,
+            s.cumulative_population,
+            scenario.category,
+            scenario.threshold_minutes,
+            "Hypothetical access point. No implication of land suitability.",
+        ])
+
+    writer.writerow([])
+    writer.writerow(["# CELL-LEVEL OUTCOMES"])
+    if cell_outcomes:
+        col_keys = [
+            "grid_key", "population", "centroid_lon", "centroid_lat",
+            "baseline_status", "scenario_status", "best_scenario_minutes",
+        ]
+        writer.writerow(col_keys)
+        for c in cell_outcomes:
+            writer.writerow([c.get(k) for k in col_keys])
+
+    csv_content = output.getvalue()
+    resp = HttpResponse(csv_content, content_type="text/csv")
+    resp["Content-Disposition"] = f'attachment; filename="{filename_base}.csv"'
+    return resp

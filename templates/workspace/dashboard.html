@@ -1,0 +1,147 @@
+{% extends "base.html" %}
+{% block title %}Workspace — GeoPulse{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1 class="page-title">My Workspace</h1>
+  <p class="page-subtitle">Your analysis runs, profiles, scenarios and reports.</p>
+</div>
+
+<!-- Quick stats -->
+<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:28px;">
+  <div class="card" style="text-align:center;padding:20px;">
+    <div style="font-size:2rem;font-weight:700;color:#58a6ff;">{{ owned_runs|length }}</div>
+    <div style="color:#8b949e;font-size:0.85rem;">My Runs</div>
+  </div>
+  <div class="card" style="text-align:center;padding:20px;">
+    <div style="font-size:2rem;font-weight:700;color:#3fb950;">{{ demo_runs|length }}</div>
+    <div style="color:#8b949e;font-size:0.85rem;">Demo Runs (shared)</div>
+  </div>
+  <div class="card" style="text-align:center;padding:20px;">
+    <div style="font-size:2rem;font-weight:700;color:#d2a8ff;">{{ owned_scenarios|length }}</div>
+    <div style="color:#8b949e;font-size:0.85rem;">My Scenarios</div>
+  </div>
+  <div class="card" style="text-align:center;padding:20px;">
+    <div style="font-size:2rem;font-weight:700;color:#ffa657;">{{ recent_reports|length }}</div>
+    <div style="color:#8b949e;font-size:0.85rem;">Reports</div>
+  </div>
+</div>
+
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;">
+
+  <!-- My Runs -->
+  <div class="card">
+    <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;">
+      <h3 style="margin:0;">My Analysis Runs</h3>
+      <a href="{% url 'analyze_new' %}" class="btn-primary" style="font-size:0.8rem;padding:5px 12px;">+ New Run</a>
+    </div>
+    {% if owned_runs %}
+      <table style="width:100%;border-collapse:collapse;font-size:0.85rem;">
+        <thead><tr>
+          <th style="text-align:left;padding:8px 0;color:#8b949e;border-bottom:1px solid #30363d;">Run</th>
+          <th style="text-align:left;padding:8px 0;color:#8b949e;border-bottom:1px solid #30363d;">Status</th>
+          <th style="text-align:left;padding:8px 0;color:#8b949e;border-bottom:1px solid #30363d;">Area</th>
+        </tr></thead>
+        <tbody>
+        {% for run in owned_runs %}
+          <tr>
+            <td style="padding:8px 0;border-bottom:1px solid #21262d;">
+              <a href="{% url 'analysis_results' run.pk %}" style="color:#58a6ff;text-decoration:none;">Run #{{ run.pk }}</a>
+            </td>
+            <td style="padding:8px 0;border-bottom:1px solid #21262d;">
+              <span class="badge {% if run.status == 'succeeded' %}badge-success{% elif run.status == 'failed' %}badge-danger{% else %}badge-warning{% endif %}">
+                {{ run.status }}
+              </span>
+            </td>
+            <td style="padding:8px 0;border-bottom:1px solid #21262d;color:#8b949e;">{{ run.study_area.name|truncatechars:25 }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p style="color:#8b949e;font-size:0.85rem;">No analysis runs yet. <a href="{% url 'analyze_new' %}" style="color:#58a6ff;">Run your first analysis.</a></p>
+    {% endif %}
+
+    {% if demo_runs %}
+      <div style="margin-top:16px;">
+        <h4 style="color:#8b949e;font-size:0.8rem;margin-bottom:8px;">SHARED DEMO RUNS</h4>
+        {% for run in demo_runs %}
+          <a href="{% url 'analysis_results' run.pk %}" style="display:block;color:#58a6ff;text-decoration:none;font-size:0.85rem;margin-bottom:4px;">
+            Run #{{ run.pk }} — {{ run.study_area.name|truncatechars:30 }} ({{ run.status }})
+          </a>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </div>
+
+  <!-- Reports -->
+  <div class="card">
+    <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;">
+      <h3 style="margin:0;">Reports</h3>
+      <a href="{% url 'report_centre' %}" style="color:#58a6ff;text-decoration:none;font-size:0.85rem;">View all →</a>
+    </div>
+    {% if recent_reports %}
+      <table style="width:100%;border-collapse:collapse;font-size:0.85rem;">
+        <thead><tr>
+          <th style="text-align:left;padding:8px 0;color:#8b949e;border-bottom:1px solid #30363d;">Type</th>
+          <th style="text-align:left;padding:8px 0;color:#8b949e;border-bottom:1px solid #30363d;">Status</th>
+          <th style="text-align:left;padding:8px 0;color:#8b949e;border-bottom:1px solid #30363d;">Created</th>
+        </tr></thead>
+        <tbody>
+        {% for rpt in recent_reports %}
+          <tr>
+            <td style="padding:8px 0;border-bottom:1px solid #21262d;">{{ rpt.get_report_type_display }}</td>
+            <td style="padding:8px 0;border-bottom:1px solid #21262d;">
+              <span class="badge {% if rpt.status == 'succeeded' %}badge-success{% elif rpt.status == 'failed' %}badge-danger{% elif rpt.status == 'running' %}badge-warning{% else %}badge-info{% endif %}">
+                {{ rpt.status }}
+              </span>
+            </td>
+            <td style="padding:8px 0;border-bottom:1px solid #21262d;color:#8b949e;">{{ rpt.created_at|date:"M d H:i" }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p style="color:#8b949e;font-size:0.85rem;">No reports yet. Generate one from a completed analysis run.</p>
+    {% endif %}
+  </div>
+
+  <!-- Scenarios -->
+  <div class="card">
+    <div class="card-header">
+      <h3 style="margin:0;">My Placement Scenarios</h3>
+    </div>
+    {% if owned_scenarios %}
+      {% for sc in owned_scenarios %}
+        <div style="margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid #21262d;">
+          <a href="{% url 'facility_scenario_detail' sc.pk %}" style="color:#58a6ff;text-decoration:none;font-size:0.85rem;">
+            Scenario #{{ sc.pk }} — {{ sc.category|title }} (k={{ sc.k_facilities }})
+          </a>
+          <div style="color:#8b949e;font-size:0.78rem;">Run #{{ sc.baseline_run_id }} · {{ sc.created_at|date:"M d, Y" }}</div>
+        </div>
+      {% endfor %}
+    {% else %}
+      <p style="color:#8b949e;font-size:0.85rem;">No placement scenarios yet. Create one from a completed analysis run.</p>
+    {% endif %}
+  </div>
+
+  <!-- Profiles -->
+  <div class="card">
+    <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;">
+      <h3 style="margin:0;">My Profiles</h3>
+      <a href="{% url 'profiles' %}" style="color:#58a6ff;text-decoration:none;font-size:0.85rem;">Manage →</a>
+    </div>
+    {% if owned_profiles %}
+      {% for p in owned_profiles %}
+        <div style="margin-bottom:8px;font-size:0.85rem;">
+          <span style="color:#c9d1d9;">{{ p.name }}</span>
+          <span style="color:#8b949e;font-size:0.78rem;"> · v{{ p.method_version }}</span>
+        </div>
+      {% endfor %}
+    {% else %}
+      <p style="color:#8b949e;font-size:0.85rem;">No custom profiles. <a href="{% url 'profiles' %}" style="color:#58a6ff;">Create one.</a></p>
+    {% endif %}
+  </div>
+
+</div>
+{% endblock %}

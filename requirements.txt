@@ -4,3 +4,13 @@ rasterio>=1.4,<2
 shapely>=2.0,<3
 pyproj>=3.6,<4
 affine>=2.4,<3
+# Phase 2E: PDF generation (server-side, no headless browser required)
+weasyprint>=62.0,<63
+pydyf>=0.10.0,<0.12
+# Phase 2E: Background task queue
+celery>=5.4,<6
+redis>=6.1.0,<7
+# kombu 5.7's Redis transport imports packaging. That dependency is declared
+# only on the kombu[redis] extra, which also requires redis>=6.4 and conflicts
+# with the redis pin above.
+packaging>=24,<27

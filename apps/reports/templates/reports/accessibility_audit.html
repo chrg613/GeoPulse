@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Infrastructure Accessibility Audit — Run #{{ run.pk }}</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 18mm 16mm 20mm 16mm;
+      @bottom-left {
+        content: "GeoPulse Urban Spatial Analytics — Infrastructure Accessibility Audit";
+        font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+        font-size: 7.5pt;
+        color: #718096;
+      }
+      @bottom-right {
+        content: "Page " counter(page) " of " counter(pages);
+        font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+        font-size: 7.5pt;
+        color: #718096;
+      }
+    }
+    body {
+      font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+      font-size: 9pt;
+      line-height: 1.45;
+      color: #2d3748;
+      margin: 0;
+      padding: 0;
+    }
+    h1 {
+      font-size: 18pt;
+      font-weight: 700;
+      color: #1a202c;
+      margin: 0 0 4px 0;
+    }
+    .subtitle {
+      font-size: 10pt;
+      color: #4a5568;
+      margin: 0 0 16px 0;
+      padding-bottom: 8px;
+      border-bottom: 2px solid #3182ce;
+    }
+    .header-meta {
+      display: table;
+      width: 100%;
+      margin-bottom: 18px;
+      background: #f7fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 4px;
+      padding: 8px 12px;
+      box-sizing: border-box;
+    }
+    .header-row {
+      display: table-row;
+    }
+    .header-cell {
+      display: table-cell;
+      padding: 3px 10px;
+      font-size: 8.5pt;
+    }
+    .header-cell strong {
+      color: #4a5568;
+    }
+    h2 {
+      font-size: 12pt;
+      color: #2b6cb0;
+      margin: 18px 0 8px 0;
+      border-bottom: 1px solid #e2e8f0;
+      padding-bottom: 4px;
+    }
+    table.data-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 10px 0 16px 0;
+      font-size: 8.5pt;
+    }
+    table.data-table th, table.data-table td {
+      border: 1px solid #cbd5e0;
+      padding: 5px 8px;
+      text-align: left;
+    }
+    table.data-table th {
+      background-color: #ebf8ff;
+      color: #2b6cb0;
+      font-weight: 600;
+    }
+    table.data-table tr:nth-child(even) {
+      background-color: #f7fafc;
+    }
+    .kpi-cards {
+      display: table;
+      width: 100%;
+      margin: 12px 0 16px 0;
+    }
+    .kpi-card {
+      display: table-cell;
+      width: 25%;
+      background: #edf2f7;
+      border: 1px solid #cbd5e0;
+      border-radius: 4px;
+      text-align: center;
+      padding: 10px 6px;
+    }
+    .kpi-value {
+      font-size: 14pt;
+      font-weight: 700;
+      color: #2b6cb0;
+      margin-bottom: 2px;
+    }
+    .kpi-label {
+      font-size: 7.5pt;
+      color: #718096;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .disclosure-box {
+      background-color: #fffaf0;
+      border: 1px solid #feebc8;
+      border-left: 4px solid #dd6b20;
+      padding: 8px 12px;
+      margin: 14px 0;
+      font-size: 8pt;
+      color: #7b341e;
+      border-radius: 2px;
+    }
+    .disclosure-title {
+      font-weight: 700;
+      margin-bottom: 3px;
+      text-transform: uppercase;
+      font-size: 7.5pt;
+      letter-spacing: 0.5px;
+    }
+    .attribution-footer {
+      margin-top: 24px;
+      padding-top: 10px;
+      border-top: 1px solid #e2e8f0;
+      font-size: 7.5pt;
+      color: #718096;
+      line-height: 1.4;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>Infrastructure Accessibility Audit</h1>
+  <div class="subtitle">Run #{{ run.pk }} — {{ study_area.name|default:"Pilot Study Area" }}</div>
+
+  <div class="header-meta">
+    <div class="header-row">
+      <div class="header-cell"><strong>Study Area:</strong> {{ study_area.name }} ({{ study_area.slug }})</div>
+      <div class="header-cell"><strong>Analysis Status:</strong> {{ run.get_status_display }}</div>
+      <div class="header-cell"><strong>Method Version:</strong> {{ run.method_version }}</div>
+    </div>
+    <div class="header-row">
+      <div class="header-cell"><strong>Report ID:</strong> #{{ report.pk }}</div>
+      <div class="header-cell"><strong>Generated:</strong> {{ generated_at|date:"Y-m-d H:i:s T" }}</div>
+      <div class="header-cell"><strong>Duration:</strong> {{ run.duration_seconds|default:"N/A" }}s</div>
+    </div>
+    <div class="header-row">
+      <div class="header-cell" style="grid-column: span 3;"><strong>Config Fingerprint:</strong> <code>{{ run.config_fingerprint }}</code></div>
+    </div>
+  </div>
+
+  <h2>1. Executive Summary & Composite Scores</h2>
+  <div class="kpi-cards">
+    <div class="kpi-card">
+      <div class="kpi-value">{{ kpis.resident_population|floatformat:0 }}</div>
+      <div class="kpi-label">Resident Population</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-value">{{ kpis.mean_score_15|floatformat:3 }}</div>
+      <div class="kpi-label">15-min Composite Score</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-value">{{ kpis.mean_score_10|floatformat:3 }}</div>
+      <div class="kpi-label">10-min Composite Score</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-value">{{ kpis.mean_score_5|floatformat:3 }}</div>
+      <div class="kpi-label">5-min Composite Score</div>
+    </div>
+  </div>
+
+  <h2>2. Category-Level Accessibility (15-Minute Threshold)</h2>
+  {% if kpis.has_data %}
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>Category</th>
+        <th>Covered Residents (≤15m)</th>
+        <th>Coverage Share (%)</th>
+        <th>Underserved Residents</th>
+        <th>Unknown / Unrouted</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in category_rows %}
+      <tr>
+        <td><strong>{{ row.name }}</strong></td>
+        {% if row.is_calculable %}
+          <td>{{ row.covered_residents|floatformat:0 }}</td>
+          <td>{{ row.coverage_share|floatformat:1 }}%</td>
+          <td>{{ row.underserved_residents|floatformat:0 }}</td>
+          <td>{{ row.unrouted_residents|floatformat:0 }}</td>
+        {% else %}
+          <td colspan="4" style="color: #718096; font-style: italic;">
+            Not Calculable — No destinations mapped in study area
+          </td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="disclosure-box" style="background:#edf2f7; border-color:#cbd5e0; color:#4a5568;">
+    <div class="disclosure-title">No Analysis Data Available</div>
+    This analysis run does not contain populated grid cell or category metrics.
+  </div>
+  {% endif %}
+
+  <h2>3. Provenance & Source Dataset Metadata</h2>
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>Component</th>
+        <th>Source Dataset / Specification</th>
+        <th>Epoch / Revision</th>
+        <th>License / Attribution</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Population Grids</strong></td>
+        <td>GHS-POP R2023A (European Commission JRC / CIESIN)</td>
+        <td>2025 Modelled Epoch (100m native raster)</td>
+        <td>Creative Commons CC BY 4.0</td>
+      </tr>
+      <tr>
+        <td><strong>Physical Infrastructure</strong></td>
+        <td>OpenStreetMap Regional Extract</td>
+        <td>Ingested & Filtered via GeoPulse Geography App</td>
+        <td>Open Database License (ODbL) © OSM Contributors</td>
+      </tr>
+      <tr>
+        <td><strong>Pedestrian Routing</strong></td>
+        <td>Valhalla Pedestrian Costing Engine</td>
+        <td>v3.x Multi-Modal Matrix Algorithm</td>
+        <td>Valhalla Routing Services / GIS-OPS</td>
+      </tr>
+      <tr>
+        <td><strong>Coordinate Systems</strong></td>
+        <td>WGS84 (EPSG:4326) Interchange; UTM 43N (EPSG:32643) Planar Calculation</td>
+        <td>Projected Metric Grids</td>
+        <td>OGC / EPSG Standards</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>4. Mandatory Methodology & Scientific Disclosures</h2>
+  <div class="disclosure-box">
+    <div class="disclosure-title">Modelled Population Caveat (GHS-POP R2023A)</div>
+    Population counts represent modelled spatial disaggregation calibrated to UN 2025 national projections, not direct door-to-door census counts. Resident counts within 100m cells intersecting boundary edges are allocated via area-weighted proportional clipping assuming uniform within-pixel density.
+  </div>
+
+  <div class="disclosure-box">
+    <div class="disclosure-title">Pilot Query Boundary & Destination Reconciliation</div>
+    The study area geometry represents an analytical bounding window (pilot query polygon), not an official administrative or municipal boundary. Infrastructure counts distinguish between raw OpenStreetMap elements, logical destinations, and eligible network routing origins.
+  </div>
+
+  <div class="disclosure-box">
+    <div class="disclosure-title">Pedestrian Routing Semantics & Null Preservation</div>
+    Isochrones and travel times reflect genuine Valhalla network pathfinding under standard pedestrian kinematics. Grid cells where no pedestrian route can be found (disconnected graphs, missing links) remain strictly recorded as "unreachable/null" and are never coerced to zero minutes.
+  </div>
+
+  <div class="attribution-footer">
+    <strong>Reproducibility & Legal Attribution:</strong><br>
+    Contains modified OpenStreetMap data © OpenStreetMap contributors (opendatacommons.org/licenses/odbl).<br>
+    Contains population data from Global Human Settlement Layer (GHSL) © European Commission Joint Research Centre 2023 (CC BY 4.0).<br>
+    This automated document was compiled deterministically from immutable database records by GeoPulse Report Engine. No real estate, investment, legal, or construction buildability warranty is expressed or implied.
+  </div>
+
+</body>
+</html>

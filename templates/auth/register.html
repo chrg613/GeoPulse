@@ -1,0 +1,56 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Register — GeoPulse</title>
+  <link rel="stylesheet" href="{% static 'css/geopulse.css' %}">
+  <style>
+    body { display: flex; align-items: center; justify-content: center; min-height: 100vh; background: #0d1117; }
+    .auth-card { background: #161b22; border: 1px solid #30363d; border-radius: 12px; padding: 40px; width: 420px; }
+    .auth-logo { font-size: 1.8rem; font-weight: 700; color: #58a6ff; margin-bottom: 8px; letter-spacing: -1px; }
+    .auth-subtitle { color: #8b949e; font-size: 0.85rem; margin-bottom: 24px; }
+    .form-group { margin-bottom: 16px; }
+    .form-group label { display: block; color: #c9d1d9; font-size: 0.85rem; margin-bottom: 6px; }
+    .form-group input { width: 100%; background: #0d1117; border: 1px solid #30363d; border-radius: 6px;
+      color: #e6edf3; padding: 10px 12px; font-size: 0.9rem; box-sizing: border-box; }
+    .form-group input:focus { outline: none; border-color: #58a6ff; }
+    .helptext { color: #6e7681; font-size: 0.75rem; margin-top: 4px; }
+    .btn-auth { width: 100%; background: #238636; color: #fff; border: none; border-radius: 6px;
+      padding: 11px; font-size: 0.95rem; cursor: pointer; margin-top: 8px; }
+    .btn-auth:hover { background: #2ea043; }
+    .auth-links { margin-top: 20px; text-align: center; color: #8b949e; font-size: 0.82rem; }
+    .auth-links a { color: #58a6ff; text-decoration: none; }
+    .errorlist { color: #f85149; font-size: 0.82rem; list-style: none; padding: 0; margin: 4px 0 0; }
+  </style>
+</head>
+<body>
+  <div class="auth-card">
+    <div class="auth-logo">GeoPulse</div>
+    <div class="auth-subtitle">Create your workspace account</div>
+
+    <form method="post">
+      {% csrf_token %}
+      {% for field in form %}
+        <div class="form-group">
+          {{ field.label_tag }}
+          {{ field }}
+          {% if field.help_text %}<p class="helptext">{{ field.help_text }}</p>{% endif %}
+          {% if field.errors %}
+            <ul class="errorlist">{% for e in field.errors %}<li>{{ e }}</li>{% endfor %}</ul>
+          {% endif %}
+        </div>
+      {% endfor %}
+      {% if form.non_field_errors %}
+        <ul class="errorlist">{% for e in form.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>
+      {% endif %}
+      <button type="submit" class="btn-auth">Create Account</button>
+    </form>
+
+    <div class="auth-links">
+      Already have an account? <a href="{% url 'login' %}">Sign in</a>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,63 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign In — GeoPulse</title>
+  <link rel="stylesheet" href="{% static 'css/geopulse.css' %}">
+  <style>
+    body { display: flex; align-items: center; justify-content: center; min-height: 100vh; background: #0d1117; }
+    .auth-card { background: #161b22; border: 1px solid #30363d; border-radius: 12px; padding: 40px; width: 380px; }
+    .auth-logo { font-size: 1.8rem; font-weight: 700; color: #58a6ff; margin-bottom: 8px; letter-spacing: -1px; }
+    .auth-subtitle { color: #8b949e; font-size: 0.85rem; margin-bottom: 28px; }
+    .form-group { margin-bottom: 18px; }
+    .form-group label { display: block; color: #c9d1d9; font-size: 0.85rem; margin-bottom: 6px; }
+    .form-group input { width: 100%; background: #0d1117; border: 1px solid #30363d; border-radius: 6px;
+      color: #e6edf3; padding: 10px 12px; font-size: 0.9rem; box-sizing: border-box; }
+    .form-group input:focus { outline: none; border-color: #58a6ff; }
+    .btn-auth { width: 100%; background: #238636; color: #fff; border: none; border-radius: 6px;
+      padding: 11px; font-size: 0.95rem; cursor: pointer; margin-top: 8px; }
+    .btn-auth:hover { background: #2ea043; }
+    .auth-links { margin-top: 20px; text-align: center; color: #8b949e; font-size: 0.82rem; }
+    .auth-links a { color: #58a6ff; text-decoration: none; }
+    .errorlist { color: #f85149; font-size: 0.82rem; list-style: none; padding: 0; margin: 4px 0 0; }
+    .demo-hint { background: #1c2128; border: 1px solid #30363d; border-radius: 6px; padding: 10px 14px;
+      margin-bottom: 20px; color: #8b949e; font-size: 0.8rem; }
+  </style>
+</head>
+<body>
+  <div class="auth-card">
+    <div class="auth-logo">GeoPulse</div>
+    <div class="auth-subtitle">Urban Accessibility Platform</div>
+
+    <div class="demo-hint">
+      <strong style="color:#c9d1d9;">Demo evaluators:</strong> you can browse the platform
+      without logging in, or <a href="{% url 'register' %}">create a free account</a> to access
+      workspace features and generate reports.
+    </div>
+
+    <form method="post">
+      {% csrf_token %}
+      {% for field in form %}
+        <div class="form-group">
+          {{ field.label_tag }}
+          {{ field }}
+          {% if field.errors %}
+            <ul class="errorlist">{% for e in field.errors %}<li>{{ e }}</li>{% endfor %}</ul>
+          {% endif %}
+        </div>
+      {% endfor %}
+      {% if form.non_field_errors %}
+        <ul class="errorlist">{% for e in form.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>
+      {% endif %}
+      <button type="submit" class="btn-auth">Sign In</button>
+    </form>
+
+    <div class="auth-links">
+      Don't have an account? <a href="{% url 'register' %}">Register</a>
+      &nbsp;·&nbsp; <a href="{% url 'overview' %}">Continue without signing in</a>
+    </div>
+  </div>
+</body>
+</html>

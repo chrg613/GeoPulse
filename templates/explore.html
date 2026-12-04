@@ -459,11 +459,41 @@ function initMap() {
   map.createPane('highlightPane');   // z-index 600 (selection ring)
   map.getPane('highlightPane').style.zIndex = 600;
 
-  // Working CartoDB Positron / OSM basemap
-  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  // Basemap tile layers (CARTO Basemaps + OpenStreetMap)
+  const cartoApiKey = "{{ carto_api_key|default:'' }}";
+  const cartoVoyagerUrl = "{{ carto_voyager_url|safe }}";
+  const cartoDarkUrl = "{{ carto_dark_url|safe }}";
+  const cartoPositronUrl = "{{ carto_positron_url|safe }}";
+
+  const cartoVoyager = L.tileLayer(cartoVoyagerUrl, {
+    maxZoom: 19,
+    subdomains: "abcd",
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a> | Valhalla Pedestrian Routing'
+  });
+  const cartoDark = L.tileLayer(cartoDarkUrl, {
+    maxZoom: 19,
+    subdomains: "abcd",
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a> | Valhalla Pedestrian Routing'
+  });
+  const cartoPositron = L.tileLayer(cartoPositronUrl, {
+    maxZoom: 19,
+    subdomains: "abcd",
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a> | Valhalla Pedestrian Routing'
+  });
+  const osmStandard = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
     attribution: "© OpenStreetMap contributors | Valhalla Pedestrian Routing"
-  }).addTo(map);
+  });
+
+  // Default to CARTO Voyager when key is configured, or CARTO Voyager/OSM
+  (cartoApiKey ? cartoVoyager : osmStandard).addTo(map);
+
+  L.control.layers({
+    "CARTO Voyager": cartoVoyager,
+    "CARTO Dark Matter": cartoDark,
+    "CARTO Positron": cartoPositron,
+    "OpenStreetMap": osmStandard
+  }, null, { position: "topright", collapsed: true }).addTo(map);
 
   // Scale bar
   L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);

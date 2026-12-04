@@ -11,18 +11,22 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build app image
         run: docker compose build web
-      - name: Start PostGIS
-        run: docker compose up -d db
-      - name: Wait for PostGIS
+      - name: Start PostGIS and Redis
+        run: docker compose up -d db redis
+      - name: Wait for PostGIS and Redis
         run: |
           for i in $(seq 1 30); do
-            if docker compose exec -T db pg_isready -U geopulse -d geopulse; then exit 0; fi
+            if docker compose exec -T db pg_isready -U geopulse -d geopulse && docker compose exec -T redis redis-cli ping | grep -q PONG; then
+              exit 0
+            fi
             sleep 2
           done
-          docker compose logs db
+          docker compose logs db redis
           exit 1
       - name: Django system checks
         run: docker compose run --rm web python manage.py check
+      - name: Verify migrations are up to date
+        run: docker compose run --rm web python manage.py makemigrations --check --dry-run
       - name: Verify spatial stack
         run: docker compose run --rm web python manage.py check_geo_stack
       - name: Run tests

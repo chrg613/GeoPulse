@@ -23,6 +23,12 @@
         <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/></svg>
         Gap Analysis
       </a>
+      {% if run.status == "succeeded" %}
+      <a href="{% url 'facility_planning' run.pk %}" class="btn-primary" style="font-size: 0.78rem; display:flex; align-items:center; gap:5px; background:#059669;">
+        <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+        Plan Facilities
+      </a>
+      {% endif %}
       <a href="/api/v1/analysis-runs/{{ run.pk }}/export.csv" class="btn-secondary" style="font-size: 0.78rem;">
         <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
         Download CSV
@@ -31,6 +37,12 @@
         <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
         Download GeoJSON
       </a>
+      {% if run.status == "succeeded" %}
+      <button onclick="requestPdfReport('accessibility_audit', {{ run.pk }}, null)" class="btn-secondary" style="font-size: 0.78rem; display:flex; align-items:center; gap:5px; background:#4f46e5; color:#fff; border:none; cursor:pointer;" title="Generate Infrastructure Accessibility Audit PDF">
+        <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+        Audit PDF
+      </button>
+      {% endif %}
     </div>
   </div>
 
@@ -247,9 +259,13 @@ function renderLegend(metric) {
 document.addEventListener("DOMContentLoaded", function () {
   resultMap = L.map("resultMap", { zoomControl: true });
 
-  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  const cartoApiKey = "{{ carto_api_key|default:'' }}";
+  const basemapUrl = cartoApiKey ? "{{ carto_voyager_url|safe }}" : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
+  const basemapAttr = cartoApiKey ? '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>' : '© OpenStreetMap contributors';
+  L.tileLayer(basemapUrl, {
     maxZoom: 19,
-    attribution: "© OpenStreetMap contributors"
+    subdomains: "abcd",
+    attribution: basemapAttr
   }).addTo(resultMap);
 
   {% if boundary_geojson %}
@@ -316,6 +332,36 @@ function updateChoropleth(metric) {
         }
       }).addTo(resultMap);
     });
+}
+
+function requestPdfReport(reportType, runId, scenarioId) {
+  const getCsrf = () => document.cookie.split(';').map(c=>c.trim()).filter(c=>c.startsWith('csrftoken=')).map(c=>c.split('=')[1])[0] || '';
+  const body = { report_type: reportType };
+  if (runId) body.run_id = runId;
+  if (scenarioId) body.scenario_id = scenarioId;
+
+  fetch('/api/v1/reports/', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRFToken': getCsrf(),
+    },
+    body: JSON.stringify(body),
+  }).then(resp => {
+    if (resp.status === 401) {
+      window.location.href = '/login/?next=' + encodeURIComponent(window.location.pathname);
+      return;
+    }
+    return resp.json().then(data => {
+      if (resp.ok) {
+        window.location.href = '/reports/';
+      } else {
+        alert(data.error || 'Failed to request report.');
+      }
+    });
+  }).catch(err => {
+    alert('Error connecting to report service: ' + err);
+  });
 }
 </script>
 {% endblock %}

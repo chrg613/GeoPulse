@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Infrastructure Gap Report — Run #{{ run.pk }}</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 18mm 16mm 20mm 16mm;
+      @bottom-left {
+        content: "GeoPulse Urban Spatial Analytics — Infrastructure Gap Analysis";
+        font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+        font-size: 7.5pt;
+        color: #718096;
+      }
+      @bottom-right {
+        content: "Page " counter(page) " of " counter(pages);
+        font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+        font-size: 7.5pt;
+        color: #718096;
+      }
+    }
+    body {
+      font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+      font-size: 9pt;
+      line-height: 1.45;
+      color: #2d3748;
+      margin: 0;
+      padding: 0;
+    }
+    h1 {
+      font-size: 18pt;
+      font-weight: 700;
+      color: #1a202c;
+      margin: 0 0 4px 0;
+    }
+    .subtitle {
+      font-size: 10pt;
+      color: #4a5568;
+      margin: 0 0 16px 0;
+      padding-bottom: 8px;
+      border-bottom: 2px solid #dd6b20;
+    }
+    .header-meta {
+      display: table;
+      width: 100%;
+      margin-bottom: 18px;
+      background: #f7fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 4px;
+      padding: 8px 12px;
+      box-sizing: border-box;
+    }
+    .header-row {
+      display: table-row;
+    }
+    .header-cell {
+      display: table-cell;
+      padding: 3px 10px;
+      font-size: 8.5pt;
+    }
+    .header-cell strong {
+      color: #4a5568;
+    }
+    h2 {
+      font-size: 12pt;
+      color: #c05621;
+      margin: 18px 0 8px 0;
+      border-bottom: 1px solid #e2e8f0;
+      padding-bottom: 4px;
+    }
+    table.data-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 10px 0 16px 0;
+      font-size: 8.5pt;
+    }
+    table.data-table th, table.data-table td {
+      border: 1px solid #cbd5e0;
+      padding: 5px 8px;
+      text-align: left;
+    }
+    table.data-table th {
+      background-color: #fffaf0;
+      color: #c05621;
+      font-weight: 600;
+    }
+    table.data-table tr:nth-child(even) {
+      background-color: #f7fafc;
+    }
+    .badge-deficit {
+      display: inline-block;
+      padding: 2px 6px;
+      font-size: 7.5pt;
+      font-weight: 700;
+      border-radius: 3px;
+      background: #fed7d7;
+      color: #9b2c2c;
+    }
+    .badge-covered {
+      display: inline-block;
+      padding: 2px 6px;
+      font-size: 7.5pt;
+      font-weight: 700;
+      border-radius: 3px;
+      background: #c6f6d5;
+      color: #22543d;
+    }
+    .badge-unknown {
+      display: inline-block;
+      padding: 2px 6px;
+      font-size: 7.5pt;
+      font-weight: 700;
+      border-radius: 3px;
+      background: #e2e8f0;
+      color: #4a5568;
+    }
+    .disclosure-box {
+      background-color: #fffaf0;
+      border: 1px solid #feebc8;
+      border-left: 4px solid #dd6b20;
+      padding: 8px 12px;
+      margin: 14px 0;
+      font-size: 8pt;
+      color: #7b341e;
+      border-radius: 2px;
+    }
+    .disclosure-title {
+      font-weight: 700;
+      margin-bottom: 3px;
+      text-transform: uppercase;
+      font-size: 7.5pt;
+      letter-spacing: 0.5px;
+    }
+    .attribution-footer {
+      margin-top: 24px;
+      padding-top: 10px;
+      border-top: 1px solid #e2e8f0;
+      font-size: 7.5pt;
+      color: #718096;
+      line-height: 1.4;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>Infrastructure Gap & Deprivation Report</h1>
+  <div class="subtitle">Multi-Sector Access Deficit Evaluation — Baseline Run #{{ run.pk }}</div>
+
+  <div class="header-meta">
+    <div class="header-row">
+      <div class="header-cell"><strong>Study Area:</strong> {{ study_area.name }} ({{ study_area.slug }})</div>
+      <div class="header-cell"><strong>Baseline Run:</strong> Run #{{ run.pk }} ({{ run.status }})</div>
+      <div class="header-cell"><strong>Assessed Thresholds:</strong> 5m, 10m, 15m</div>
+    </div>
+    <div class="header-row">
+      <div class="header-cell"><strong>Report ID:</strong> #{{ report.pk }}</div>
+      <div class="header-cell"><strong>Generated:</strong> {{ generated_at|date:"Y-m-d H:i:s T" }}</div>
+      <div class="header-cell"><strong>Methodology:</strong> Multi-Category Deprivation Index v1.0</div>
+    </div>
+  </div>
+
+  <h2>1. Service Coverage by Threshold (T=15 Minutes Baseline)</h2>
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>Category</th>
+        <th>Covered Pop (≤15m)</th>
+        <th>Confirmed Deficit (>15m)</th>
+        <th>Unknown / Unrouted Pop</th>
+        <th>Assessed Completeness</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in category_coverage_rows %}
+      <tr>
+        <td><strong>{{ row.name }}</strong></td>
+        <td>{{ row.covered_pop|floatformat:0 }} ({{ row.covered_pct|floatformat:1 }}%)</td>
+        <td>
+          {% if row.underserved_pop > 0 %}
+            <span class="badge-deficit">{{ row.underserved_pop|floatformat:0 }} ({{ row.underserved_pct|floatformat:1 }}%)</span>
+          {% else %}
+            <span class="badge-covered">0 (0.0%)</span>
+          {% endif %}
+        </td>
+        <td>
+          {% if row.unknown_pop > 0 %}
+            <span class="badge-unknown">{{ row.unknown_pop|floatformat:0 }}</span>
+          {% else %}
+            0
+          {% endif %}
+        </td>
+        <td>Validated Active Network</td>
+      </tr>
+      {% empty %}
+      <tr>
+        <td colspan="5" style="text-align:center; color:#718096;">No coverage data available for this run.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <h2>2. Highest Priority Underserved Grid Cells (Sample)</h2>
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>Grid Cell Key</th>
+        <th>Population</th>
+        <th>Confirmed Gaps</th>
+        <th>Deprivation Score</th>
+        <th>Status Breakdown</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for cell in deprivation_rows %}
+      <tr>
+        <td><code>{{ cell.grid_key }}</code></td>
+        <td>{{ cell.population|floatformat:1 }}</td>
+        <td><span class="badge-deficit">{{ cell.gap_count }} / {{ CATEGORIES|length }}</span></td>
+        <td>{{ cell.weighted_score|floatformat:3 }}</td>
+        <td>
+          {% for cat, stat in cell.statuses.items %}
+            {% if stat == 'beyond_threshold' or stat == 'underserved' %}
+              <span class="badge-deficit">{{ cat|slice:":4" }}</span>
+            {% elif stat == 'reachable' or stat == 'covered' %}
+              <span class="badge-covered">{{ cat|slice:":4" }}</span>
+            {% else %}
+              <span class="badge-unknown">{{ cat|slice:":4" }}</span>
+            {% endif %}
+          {% endfor %}
+        </td>
+      </tr>
+      {% empty %}
+      <tr>
+        <td colspan="5" style="text-align:center; color:#718096;">All cells in the study area satisfy coverage criteria under evaluated thresholds, or no deprivation recorded.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <h2>3. Methodology, Denominator & Completeness Disclosure</h2>
+  <div class="disclosure-box">
+    <div class="disclosure-title">Known-Assessed Denominator Principle</div>
+    In compliance with GeoPulse Phase 2C standards, cells with unroutable or null travel times are explicitly tracked as "unknown/unclassified" and are excluded from confirmed deficit totals. Deprivation scores evaluate only verified network deficits relative to the active physical infrastructure.
+  </div>
+
+  <div class="disclosure-box">
+    <div class="disclosure-title">Policy & Resource Allocation Limitations</div>
+    This gap analysis identifies spatial accessibility deficits based solely on physical street routing distance and modelled residential location. It does not account for facility capacity, quality of care/instruction, admission restrictions, user fees, or socio-economic barriers.
+  </div>
+
+  <div class="attribution-footer">
+    Contains OpenStreetMap data © OpenStreetMap contributors (ODbL).<br>
+    Population source: GHS-POP R2023A (European Commission Joint Research Centre).<br>
+    Compiled deterministically by GeoPulse Platform. No commercial warranty is provided.
+  </div>
+
+</body>
+</html>

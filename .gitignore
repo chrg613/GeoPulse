@@ -19,6 +19,9 @@ data/exports/
 # Valhalla routing tiles and PBF extracts (large binary files — build locally)
 data/valhalla/tiles/
 data/valhalla/custom_files/
+# Generated reports & PDF runtime artifacts (Phase 2E)
+data/reports/
+*.pdf
 *.mbtiles
 *.pbf
 *.osm

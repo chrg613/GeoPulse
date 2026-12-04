@@ -1,0 +1,271 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Scenario #{{ scenario.pk }} — GeoPulse{% endblock %}
+
+{% block content %}
+<div style="padding:24px;">
+  <div style="font-size:0.85rem; color:#6b7280; margin-bottom:16px;">
+    <a href="{% url 'analysis_results' run.pk %}">Analysis Run #{{ run.pk }}</a>
+    <span style="margin:0 6px;">›</span>
+    <a href="{% url 'facility_planning' run.pk %}">Plan Facilities</a>
+    <span style="margin:0 6px;">›</span>
+    <strong>Scenario #{{ scenario.pk }}</strong>
+  </div>
+
+  <h1 style="font-size:1.5rem; font-weight:700; margin-bottom:4px;">
+    Facility Placement Scenario #{{ scenario.pk }}
+  </h1>
+  <p style="color:#6b7280; margin-bottom:20px; font-size:0.9rem;">
+    {{ scenario.category|capfirst }} &bull; {{ scenario.threshold_minutes }}-min threshold &bull;
+    K={{ scenario.k_facilities }} &bull; {{ scenario.get_status_display }}
+  </p>
+
+  <div style="background:#fffbeb; border:1px solid #fcd34d; border-radius:6px; padding:12px 16px; font-size:0.85rem; color:#78350f; margin-bottom:20px;">
+    <strong>⚠ Hypothetical Scenario</strong> — Selected sites are hypothetical pedestrian access points determined
+    by a greedy maximum-coverage heuristic over the user-supplied candidate pool.
+    They do not imply land availability, ownership, zoning, planning permission, environmental
+    suitability, construction feasibility or cost.
+    Algorithm: {{ scenario.algorithm_version }}.
+  </div>
+
+  {% with s=scenario.summary %}
+  <div style="display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:20px;">
+    <div class="card" style="padding:14px; text-align:center;">
+      <div style="font-size:0.75rem; color:#6b7280;">Newly Covered Pop.</div>
+      <div style="font-size:1.5rem; font-weight:700; color:#059669;">+{{ s.additional_population|floatformat:0 }}</div>
+    </div>
+    <div class="card" style="padding:14px; text-align:center;">
+      <div style="font-size:0.75rem; color:#6b7280;">Scenario Coverage %</div>
+      <div style="font-size:1.5rem; font-weight:700; color:#3b82f6;">{{ s.scenario_coverage_pct }}%</div>
+    </div>
+    <div class="card" style="padding:14px; text-align:center;">
+      <div style="font-size:0.75rem; color:#6b7280;">Sites Selected</div>
+      <div style="font-size:1.5rem; font-weight:700;">{{ s.k_selected }} / {{ s.k_requested }}</div>
+    </div>
+    <div class="card" style="padding:14px; text-align:center;">
+      <div style="font-size:0.75rem; color:#6b7280;">Unknown Population</div>
+      <div style="font-size:1.5rem; font-weight:700; color:#9ca3af;">{{ s.baseline_unknown_population|floatformat:0 }}</div>
+      <div style="font-size:0.7rem; color:#9ca3af;">excluded from benefit</div>
+    </div>
+  </div>
+  {% endwith %}
+
+  <div style="display:grid; grid-template-columns:1fr 1fr; gap:20px; align-items:start;">
+    <div>
+      <!-- Selected sites table -->
+      <div class="card" style="padding:20px; margin-bottom:16px;">
+        <h2 style="font-size:1rem; font-weight:600; margin-bottom:12px;">Selected Sites</h2>
+        {% if selections %}
+          <table style="width:100%; font-size:0.85rem; border-collapse:collapse;">
+            <thead>
+              <tr style="border-bottom:2px solid #e5e7eb; color:#6b7280; font-size:0.78rem;">
+                <th style="text-align:left; padding:4px 8px;">Order</th>
+                <th style="text-align:left; padding:4px 8px;">Location</th>
+                <th style="text-align:right; padding:4px 8px;">Marginal Pop.</th>
+                <th style="text-align:right; padding:4px 8px;">Cumulative</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for sel in selections %}
+                <tr style="border-bottom:1px solid #f3f4f6;">
+                  <td style="padding:5px 8px; font-weight:600;">#{{ sel.selection_order }}</td>
+                  <td style="padding:5px 8px; font-size:0.78rem; color:#6b7280;">
+                    {{ sel.candidate.submitted_point.x|floatformat:5 }},
+                    {{ sel.candidate.submitted_point.y|floatformat:5 }}
+                  </td>
+                  <td style="text-align:right; padding:5px 8px; color:#059669; font-weight:600;">
+                    +{{ sel.marginal_population|floatformat:0 }}
+                  </td>
+                  <td style="text-align:right; padding:5px 8px;">{{ sel.cumulative_population|floatformat:0 }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        {% else %}
+          <p style="color:#6b7280; font-style:italic; font-size:0.85rem;">No sites were selected.</p>
+        {% endif %}
+      </div>
+
+      <!-- Candidates -->
+      <div class="card" style="padding:20px; margin-bottom:16px;">
+        <h2 style="font-size:1rem; font-weight:600; margin-bottom:12px;">All Candidates</h2>
+        {% if candidates %}
+          <table style="width:100%; font-size:0.82rem; border-collapse:collapse;">
+            <thead>
+              <tr style="border-bottom:2px solid #e5e7eb; color:#6b7280; font-size:0.78rem;">
+                <th style="text-align:left; padding:3px 6px;">#</th>
+                <th style="text-align:left; padding:3px 6px;">Coordinates</th>
+                <th style="text-align:left; padding:3px 6px;">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for c in candidates %}
+                <tr style="border-bottom:1px solid #f9fafb;">
+                  <td style="padding:4px 6px;">{{ c.candidate_index }}</td>
+                  <td style="padding:4px 6px; color:#6b7280; font-size:0.78rem;">
+                    {{ c.submitted_point.x|floatformat:5 }}, {{ c.submitted_point.y|floatformat:5 }}
+                  </td>
+                  <td style="padding:4px 6px;">
+                    <span style="font-size:0.75rem; padding:2px 7px; border-radius:10px;
+                      {% if c.status == 'valid' %}background:#d1fae5; color:#065f46;{% elif c.status == 'unroutable' %}background:#fef3c7; color:#92400e;{% else %}background:#fee2e2; color:#991b1b;{% endif %}">
+                      {{ c.status }}
+                    </span>
+                    {% if c.rejection_reason %}
+                      <div style="font-size:0.72rem; color:#9ca3af; margin-top:2px;">{{ c.rejection_reason }}</div>
+                    {% endif %}
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        {% else %}
+          <p style="color:#6b7280; font-style:italic; font-size:0.85rem;">No candidates recorded.</p>
+        {% endif %}
+      </div>
+
+      <!-- Exports -->
+      <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:16px;">
+        <a href="{% url 'api_v1:placement_scenario_export' scenario.pk %}?format=csv" class="btn btn-secondary">⬇ CSV</a>
+        <a href="{% url 'api_v1:placement_scenario_export' scenario.pk %}?format=geojson" class="btn btn-secondary">⬇ GeoJSON</a>
+        <a href="{% url 'api_v1:placement_scenario_detail' scenario.pk %}" class="btn btn-secondary">JSON API</a>
+        <button onclick="requestPdfReport('placement_scenario', null, {{ scenario.pk }})" class="btn btn-secondary" style="background:#6b46c1; color:#fff; border:none; cursor:pointer;" title="Generate Facility Placement Scenario PDF">
+          📄 Scenario PDF
+        </button>
+      </div>
+    </div>
+
+    <!-- Map -->
+    <div>
+      <div id="detail-map" style="height:480px; border-radius:8px; border:1px solid #ddd;"></div>
+      <div style="font-size:0.75rem; color:#9ca3af; margin-top:4px;">
+        🔵 Selected sites &bull; 🟢 Newly covered cells &bull; 🔴 Remaining underserved &bull;
+        🟡 Unroutable candidates
+      </div>
+    </div>
+  </div>
+
+  {% if cell_outcomes %}
+    <div class="card" style="padding:20px; margin-top:16px;">
+      <h2 style="font-size:1rem; font-weight:600; margin-bottom:12px;">
+        Cell Outcomes (showing {{ cell_outcomes|length }} of {{ total_cell_outcomes }})
+      </h2>
+      <table style="width:100%; font-size:0.78rem; border-collapse:collapse;">
+        <thead>
+          <tr style="border-bottom:2px solid #e5e7eb; color:#6b7280;">
+            <th style="text-align:left; padding:3px 8px;">Grid Key</th>
+            <th style="text-align:right; padding:3px 8px;">Population</th>
+            <th style="text-align:left; padding:3px 8px;">Baseline</th>
+            <th style="text-align:left; padding:3px 8px;">Scenario</th>
+            <th style="text-align:right; padding:3px 8px;">Best Time (min)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for c in cell_outcomes %}
+            <tr style="border-bottom:1px solid #f9fafb;">
+              <td style="padding:3px 8px; font-family:monospace; font-size:0.72rem;">{{ c.grid_key }}</td>
+              <td style="text-align:right; padding:3px 8px;">{{ c.population|floatformat:0 }}</td>
+              <td style="padding:3px 8px;">
+                <span style="font-size:0.72rem; padding:1px 6px; border-radius:8px;
+                  {% if c.baseline_status == 'covered' %}background:#d1fae5;color:#065f46;{% elif c.baseline_status == 'underserved' %}background:#fee2e2;color:#991b1b;{% else %}background:#f3f4f6;color:#6b7280;{% endif %}">
+                  {{ c.baseline_status }}
+                </span>
+              </td>
+              <td style="padding:3px 8px;">
+                <span style="font-size:0.72rem; padding:1px 6px; border-radius:8px;
+                  {% if c.scenario_status == 'covered' %}background:#d1fae5;color:#065f46;{% elif c.scenario_status == 'newly_covered' %}background:#a7f3d0;color:#065f46;{% elif c.scenario_status == 'underserved' %}background:#fee2e2;color:#991b1b;{% else %}background:#f3f4f6;color:#6b7280;{% endif %}">
+                  {{ c.scenario_status }}
+                </span>
+              </td>
+              <td style="text-align:right; padding:3px 8px;">
+                {% if c.best_scenario_minutes %}{{ c.best_scenario_minutes }}{% else %}—{% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% if total_cell_outcomes > cell_outcomes|length %}
+        <div style="text-align:center; margin-top:10px;">
+          <a href="{% url 'api_v1:placement_scenario_cells' scenario.pk %}?format=json"
+             style="font-size:0.82rem; color:#3b82f6;">View all {{ total_cell_outcomes }} cells via API →</a>
+        </div>
+      {% endif %}
+    </div>
+  {% endif %}
+</div>
+
+<script>
+  {% if bounds %}
+    const mapBounds = [[{{ bounds.1 }}, {{ bounds.0 }}], [{{ bounds.3 }}, {{ bounds.2 }}]];
+  {% else %}
+    const mapBounds = [[28.52, 77.35], [28.60, 77.42]];
+  {% endif %}
+  const map = L.map('detail-map').fitBounds(mapBounds);
+  L.tileLayer('', { attribution: '© OpenStreetMap contributors' }).addTo(map);
+
+  {% if boundary_geojson %}
+    L.geoJSON({{ boundary_geojson|safe }}, {
+      style: { color:'#3b82f6', weight:2, fillOpacity:0.05 }
+    }).addTo(map);
+  {% endif %}
+
+  {% for sel in selections %}
+    L.circleMarker([{{ sel.candidate.submitted_point.y }}, {{ sel.candidate.submitted_point.x }}], {
+      radius:14, color:'#1d4ed8', fillColor:'#3b82f6', fillOpacity:0.9, weight:3
+    }).bindPopup(`<strong>Selected Site {{ sel.selection_order }}</strong><br>
+      Marginal: {{ sel.marginal_population|floatformat:0 }}<br>
+      Cumulative: {{ sel.cumulative_population|floatformat:0 }}<br>
+      <em>Hypothetical only</em>`).addTo(map);
+  {% endfor %}
+
+  {% for c in candidates %}
+    {% if c.status == "unroutable" or c.status == "invalid" %}
+      L.circleMarker([{{ c.submitted_point.y }}, {{ c.submitted_point.x }}], {
+        radius:7, color:'#f59e0b', fillColor:'#fcd34d', fillOpacity:0.8, weight:2
+      }).bindPopup(`Candidate {{ c.candidate_index }}: {{ c.status }}<br>{{ c.rejection_reason }}`).addTo(map);
+    {% endif %}
+  {% endfor %}
+
+  {% for c in cell_outcomes %}
+    {% if c.scenario_status == "newly_covered" %}
+      L.circleMarker([{{ c.centroid_lat }}, {{ c.centroid_lon }}], {
+        radius:4, color:'#059669', fillColor:'#6ee7b7', fillOpacity:0.75, weight:1
+      }).addTo(map);
+    {% elif c.scenario_status == "underserved" %}
+      L.circleMarker([{{ c.centroid_lat }}, {{ c.centroid_lon }}], {
+        radius:3, color:'#dc2626', fillColor:'#fca5a5', fillOpacity:0.5, weight:1
+      }).addTo(map);
+    {% endif %}
+  {% endfor %}
+
+  window.requestPdfReport = function(reportType, runId, scenarioId) {
+    const getCsrf = () => document.cookie.split(';').map(c=>c.trim()).filter(c=>c.startsWith('csrftoken=')).map(c=>c.split('=')[1])[0] || '';
+    const body = { report_type: reportType };
+    if (runId) body.run_id = runId;
+    if (scenarioId) body.scenario_id = scenarioId;
+
+    fetch('/api/v1/reports/', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': getCsrf(),
+      },
+      body: JSON.stringify(body),
+    }).then(resp => {
+      if (resp.status === 401) {
+        window.location.href = '/login/?next=' + encodeURIComponent(window.location.pathname);
+        return;
+      }
+      return resp.json().then(data => {
+        if (resp.ok) {
+          window.location.href = '/reports/';
+        } else {
+          alert(data.error || 'Failed to request report.');
+        }
+      });
+    }).catch(err => {
+      alert('Error connecting to report service: ' + err);
+    });
+  };
+</script>
+{% endblock %}

@@ -11,6 +11,10 @@ RUN apt-get update \
        libgdal-dev \
        libgeos-dev \
        libproj-dev \
+       libpango-1.0-0 \
+       libpangoft2-1.0-0 \
+       libharfbuzz-subset0 \
+       fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

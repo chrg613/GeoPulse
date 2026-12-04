@@ -150,9 +150,13 @@ document.addEventListener("DOMContentLoaded", function () {
     scrollWheelZoom: false,
   });
 
-  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  const cartoApiKey = "{{ carto_api_key|default:'' }}";
+  const basemapUrl = cartoApiKey ? "{{ carto_voyager_url|safe }}" : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
+  const basemapAttr = cartoApiKey ? '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>' : '© OpenStreetMap contributors';
+  L.tileLayer(basemapUrl, {
     maxZoom: 19,
-    attribution: "© OpenStreetMap contributors"
+    subdomains: "abcd",
+    attribution: basemapAttr
   }).addTo(map);
 
   {% if study_area and study_area.boundary %}

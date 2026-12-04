@@ -10,6 +10,9 @@ from apps.accessibility.models import (
     AnalysisProfile,
     AnalysisRun,
     CellAccessibilityResult,
+    FacilityPlacementCandidate,
+    FacilityPlacementScenario,
+    FacilityPlacementSelection,
     GridCell,
     PopulationDataset,
 )
@@ -48,13 +51,15 @@ class AnalysisProfileAdmin(admin.ModelAdmin):
     list_display = (
         "id",
         "name",
+        "owner",
         "method_version",
         "is_default",
         "created_at",
     )
-    list_filter = ("is_default", "method_version")
-    search_fields = ("name", "description")
+    list_filter = ("is_default", "method_version", "owner")
+    search_fields = ("name", "description", "owner__username")
     readonly_fields = ("created_at", "updated_at")
+    raw_id_fields = ("owner",)
 
 
 @admin.register(AnalysisRun)
@@ -62,14 +67,16 @@ class AnalysisRunAdmin(admin.ModelAdmin):
     list_display = (
         "id",
         "study_area",
+        "owner",
         "profile",
         "status",
         "duration_seconds",
         "started_at",
         "completed_at",
     )
-    list_filter = ("status", "study_area")
-    search_fields = ("id", "config_fingerprint")
+    list_filter = ("status", "study_area", "owner")
+    search_fields = ("id", "config_fingerprint", "owner__username")
+    raw_id_fields = ("owner",)
     readonly_fields = (
         "id",
         "config_fingerprint",
@@ -99,3 +106,87 @@ class CellAccessibilityResultAdmin(admin.ModelAdmin):
     def score_15(self, obj: CellAccessibilityResult) -> Any:
         return (obj.scores or {}).get("score_15")
     score_15.short_description = "Score (15m)"
+
+
+# ---------------------------------------------------------------------------
+# Phase 2D: Facility Placement admin
+# ---------------------------------------------------------------------------
+
+
+class FacilityPlacementCandidateInline(admin.TabularInline):
+    model = FacilityPlacementCandidate
+    extra = 0
+    readonly_fields = (
+        "candidate_index", "submitted_point", "snapped_point",
+        "snap_distance_m", "status", "rejection_reason",
+    )
+    show_change_link = True
+
+
+class FacilityPlacementSelectionInline(admin.TabularInline):
+    model = FacilityPlacementSelection
+    extra = 0
+    readonly_fields = (
+        "selection_order", "candidate", "marginal_population",
+        "cumulative_population",
+    )
+    show_change_link = False
+
+
+@admin.register(FacilityPlacementScenario)
+class FacilityPlacementScenarioAdmin(admin.ModelAdmin):
+    list_display = (
+        "id", "baseline_run", "owner", "category", "threshold_minutes",
+        "k_facilities", "status", "created_at", "completed_at",
+    )
+    list_filter = ("status", "category", "threshold_minutes", "owner")
+    search_fields = ("id", "baseline_run__id", "input_fingerprint", "owner__username")
+    raw_id_fields = ("owner", "baseline_run")
+    readonly_fields = (
+        "id", "input_fingerprint", "algorithm_version", "summary",
+        "created_at", "completed_at", "error_message",
+    )
+    inlines = [FacilityPlacementCandidateInline, FacilityPlacementSelectionInline]
+
+    fieldsets = [
+        ("Scenario Inputs", {
+            "fields": (
+                "baseline_run", "owner", "category", "threshold_minutes",
+                "k_facilities", "algorithm_version", "input_fingerprint",
+            ),
+        }),
+        ("Status", {
+            "fields": ("status", "error_message", "created_at", "completed_at"),
+        }),
+        ("Results", {
+            "fields": ("summary",),
+            "classes": ("collapse",),
+        }),
+    ]
+
+
+@admin.register(FacilityPlacementCandidate)
+class FacilityPlacementCandidateAdmin(admin.ModelAdmin):
+    list_display = (
+        "id", "scenario", "candidate_index", "status", "rejection_reason",
+    )
+    list_filter = ("status", "scenario__category")
+    search_fields = ("scenario__id",)
+    readonly_fields = (
+        "id", "scenario", "candidate_index", "submitted_point",
+        "snapped_point", "snap_distance_m", "routing_diagnostics",
+    )
+
+
+@admin.register(FacilityPlacementSelection)
+class FacilityPlacementSelectionAdmin(admin.ModelAdmin):
+    list_display = (
+        "id", "scenario", "selection_order", "candidate",
+        "marginal_population", "cumulative_population",
+    )
+    list_filter = ("scenario__category",)
+    readonly_fields = (
+        "id", "scenario", "candidate", "selection_order",
+        "marginal_population", "cumulative_population",
+        "newly_covered_cell_ids",
+    )

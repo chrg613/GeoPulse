@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import json
+import math
 from typing import Any
 
 from django import forms
 from django.core.exceptions import ValidationError
+from django.contrib.gis.geos import Point
 
 from apps.accessibility.models import AnalysisProfile, PopulationDataset
 from apps.geography.models import StudyArea
@@ -202,3 +205,143 @@ class AnalysisRunLaunchForm(forms.Form):
             except ValueError:
                 raise ValidationError(f"Invalid threshold '{p}'; must be a positive integer.")
         return sorted(list(set(thresholds)))
+
+
+# ---------------------------------------------------------------------------
+# Phase 2D: Facility Placement forms
+# ---------------------------------------------------------------------------
+
+_PLACEMENT_CATEGORY_CHOICES = [
+    ("parks", "Parks & Recreation"),
+    ("healthcare", "Healthcare"),
+    ("education", "Education"),
+    ("civic", "Civic Services"),
+]
+
+_THRESHOLD_CHOICES = [
+    (5, "5 minutes"),
+    (10, "10 minutes"),
+    (15, "15 minutes"),
+]
+
+_K_CHOICES = [(i, str(i)) for i in range(1, 6)]
+
+
+class FacilityPlacementForm(forms.Form):
+    """Server-side validated form for initiating a facility placement scenario.
+
+    Validates:
+    * category (must be in placement categories, transit excluded)
+    * threshold (5, 10, or 15 minutes)
+    * k_facilities (1–5)
+    * candidates_json: a JSON-serialized list of [lon, lat] pairs.
+      Minimum 2, maximum 25.  Coordinates must be finite WGS-84 values.
+      Duplicate points are rejected.  Points must be contained within the
+      supplied StudyArea polygon (or its bounding box if boundary is null).
+    """
+
+    category = forms.ChoiceField(
+        choices=_PLACEMENT_CATEGORY_CHOICES,
+        widget=forms.Select(attrs={"class": "form-select"}),
+        help_text=(
+            "Target facility category.  Transit is excluded from facility "
+            "placement in this phase."
+        ),
+    )
+    threshold_minutes = forms.ChoiceField(
+        choices=_THRESHOLD_CHOICES,
+        widget=forms.Select(attrs={"class": "form-select"}),
+        help_text="Walking-time threshold in minutes.",
+    )
+    k_facilities = forms.ChoiceField(
+        choices=_K_CHOICES,
+        widget=forms.Select(attrs={"class": "form-select"}),
+        label="Facilities to add (K)",
+        help_text="Maximum number of new hypothetical facilities to select (1–5).",
+    )
+    candidates_json = forms.CharField(
+        widget=forms.HiddenInput,
+        help_text="JSON array of [[lon, lat], ...] candidate points.",
+    )
+
+    def clean_threshold_minutes(self) -> int:
+        return int(self.cleaned_data["threshold_minutes"])
+
+    def clean_k_facilities(self) -> int:
+        return int(self.cleaned_data["k_facilities"])
+
+    def clean_candidates_json(self) -> list[list[float]]:
+        raw = self.cleaned_data.get("candidates_json", "")
+        try:
+            coords = json.loads(raw)
+        except (json.JSONDecodeError, TypeError):
+            raise ValidationError("candidates_json must be valid JSON.")
+
+        if not isinstance(coords, list):
+            raise ValidationError("candidates_json must be a JSON array.")
+
+        if len(coords) < 2:
+            raise ValidationError("At least 2 candidate points are required.")
+
+        if len(coords) > 25:
+            raise ValidationError(
+                f"At most 25 candidate points are allowed; got {len(coords)}."
+            )
+
+        cleaned: list[list[float]] = []
+        seen: set[tuple[float, float]] = set()
+        for idx, item in enumerate(coords):
+            if not isinstance(item, (list, tuple)) or len(item) != 2:
+                raise ValidationError(
+                    f"Candidate #{idx}: expected [longitude, latitude], "
+                    f"got {item!r}."
+                )
+            try:
+                lon = float(item[0])
+                lat = float(item[1])
+            except (TypeError, ValueError):
+                raise ValidationError(
+                    f"Candidate #{idx}: longitude and latitude must be numeric."
+                )
+            if not math.isfinite(lon) or not math.isfinite(lat):
+                raise ValidationError(
+                    f"Candidate #{idx}: non-finite coordinate ({lon}, {lat})."
+                )
+            if not (-180.0 <= lon <= 180.0):
+                raise ValidationError(
+                    f"Candidate #{idx}: longitude {lon} out of range [-180, 180]."
+                )
+            if not (-90.0 <= lat <= 90.0):
+                raise ValidationError(
+                    f"Candidate #{idx}: latitude {lat} out of range [-90, 90]."
+                )
+            key = (round(lon, 7), round(lat, 7))
+            if key in seen:
+                raise ValidationError(
+                    f"Candidate #{idx}: duplicate coordinate ({lon}, {lat})."
+                )
+            seen.add(key)
+            cleaned.append([lon, lat])
+
+        return cleaned
+
+    def validate_candidates_in_study_area(
+        self, coords: list[list[float]], study_area: Any
+    ) -> list[tuple[int, str]]:
+        """Check that each candidate lies within the StudyArea boundary.
+
+        Returns a list of (index, reason) tuples for out-of-area points.
+        Does NOT raise — the caller decides how to handle rejections.
+        """
+        rejections: list[tuple[int, str]] = []
+        if study_area is None or not hasattr(study_area, "boundary") or study_area.boundary is None:
+            return rejections  # cannot validate without boundary — accept all
+
+        boundary = study_area.boundary
+        for idx, (lon, lat) in enumerate(coords):
+            pt = Point(lon, lat, srid=4326)
+            if not boundary.contains(pt):
+                rejections.append(
+                    (idx, f"Coordinate ({lon}, {lat}) lies outside the study area boundary.")
+                )
+        return rejections

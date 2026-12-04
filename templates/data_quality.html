@@ -183,5 +183,55 @@
       </tbody>
     </table>
   </div>
+
+  <!-- 4. Regional Data Artifacts & Multi-Region Reuse (Phase 2F) -->
+  <div class="card" style="margin-top: 24px;">
+    <div class="card-title">4. Regional Data Artifacts & Multi-Region Storage Inventory</div>
+    <p style="font-size: 0.82rem; color: var(--ink-muted); margin-bottom: 16px;">
+      Reusable regional OSM extracts, multi-tile GHS-POP GeoTIFFs, and Valhalla graph bundles stored outside the database. Active artifacts are shared across multiple StudyAreas to prevent duplicate downloads and storage bloat.
+    </p>
+
+    {% if dataset_links %}
+      <div style="margin-bottom: 16px; padding: 12px 14px; background: rgba(88, 166, 255, 0.1); border: 1px solid rgba(88, 166, 255, 0.3); border-radius: 6px;">
+        <strong style="font-size: 0.85rem; color: #58a6ff;">Active Links for {{ study_area.name }}:</strong>
+        <ul style="margin: 6px 0 0 16px; padding: 0; font-size: 0.8rem; color: var(--ink-secondary);">
+          {% for link in dataset_links %}
+            <li><strong>{{ link.role|upper }}:</strong> {{ link.artifact.name }} (Coverage: <code>{{ link.coverage_status }}</code>)</li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endif %}
+
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Artifact Type</th>
+          <th>Name</th>
+          <th>File Path</th>
+          <th>Size</th>
+          <th>Status</th>
+          <th>License & Attribution</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for art in regional_artifacts %}
+          <tr>
+            <td><code>#{{ art.id }}</code></td>
+            <td><span class="badge badge-info">{{ art.get_artifact_type_display }}</span></td>
+            <td><strong>{{ art.name }}</strong></td>
+            <td><code style="font-size: 0.72rem;">{{ art.file_path }}</code></td>
+            <td>{{ art.file_size_bytes|filesizeformat }}</td>
+            <td><span class="badge badge-success">{{ art.status|upper }}</span></td>
+            <td style="font-size: 0.75rem;">{{ art.license_name }} · {{ art.attribution }}</td>
+          </tr>
+        {% empty %}
+          <tr>
+            <td colspan="7" style="text-align: center; color: var(--ink-muted);">No regional artifacts registered.</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </div>
 {% endblock %}

@@ -6,7 +6,7 @@ import json
 from typing import Any
 
 from django.contrib import messages
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
@@ -24,18 +24,73 @@ from apps.geography.audit import OSMImportAuditor
 from apps.geography.models import ImportBatch, OSMFeature, OSMRelationMember, StudyArea
 
 
+def _get_accessible_study_areas(request: HttpRequest):
+    if request.user.is_authenticated and not (request.user.is_staff or request.user.is_superuser):
+        return StudyArea.objects.filter(Q(owner__isnull=True) | Q(owner=request.user)).order_by("name")
+    elif not request.user.is_authenticated:
+        return StudyArea.objects.filter(owner__isnull=True).order_by("name")
+    return StudyArea.objects.all().order_by("name")
+
+
 def _get_study_area(request: HttpRequest) -> StudyArea | None:
-    slug = request.GET.get("study_area", "noida-sector-62")
-    sa = StudyArea.objects.filter(slug=slug).first()
-    if not sa:
-        sa = StudyArea.objects.first()
+    accessible = _get_accessible_study_areas(request)
+    requested_slug = request.GET.get("study_area")
+    if requested_slug:
+        sa = accessible.filter(slug=requested_slug).first()
+        if sa:
+            request.session["active_study_area_slug"] = sa.slug
+            return sa
+        # Explicitly requested slug not found or inaccessible:
+        # Never silently fall back to Noida when a requested StudyArea is invalid or unavailable.
+        return None
+
+    session_slug = request.session.get("active_study_area_slug")
+    if session_slug:
+        sa = accessible.filter(slug=session_slug).first()
+        if sa:
+            return sa
+
+    sa = accessible.filter(slug="noida-sector-62").first()
+    if not sa and accessible.exists():
+        sa = accessible.first()
+    if sa:
+        request.session["active_study_area_slug"] = sa.slug
     return sa
+
+
+def _can_access_run(user, run: AnalysisRun) -> bool:
+    """Return True if user can view run. Shared demo runs (owner=None) are public."""
+    if run.owner is None:
+        return True
+    if not user.is_authenticated:
+        return False
+    return run.owner_id == user.pk or user.is_staff
+
+
+def _can_access_scenario(user, scenario) -> bool:
+    """Return True if user can view scenario. Shared demo scenarios (owner=None) inherit baseline run access."""
+    if scenario.owner is None:
+        return _can_access_run(user, scenario.baseline_run)
+    if not user.is_authenticated:
+        return False
+    return scenario.owner_id == user.pk or user.is_staff
+
+
+def _can_access_profile(user, profile: AnalysisProfile) -> bool:
+    """Return True if user can view profile. Default/built-in profiles (owner=None) are public."""
+    if profile.owner is None or profile.is_default:
+        return True
+    if not user.is_authenticated:
+        return False
+    return profile.owner_id == user.pk or user.is_staff
 
 
 def overview_view(request: HttpRequest) -> HttpResponse:
     """Overview dashboard (/)."""
+    if request.GET.get("study_area") and _get_study_area(request) is None:
+        raise Http404(f"StudyArea '{request.GET.get('study_area')}' not found or inaccessible.")
     study_area = _get_study_area(request)
-    all_study_areas = StudyArea.objects.all().order_by("name")
+    all_study_areas = _get_accessible_study_areas(request)
 
     # Data freshness & summary
     latest_batch = ImportBatch.objects.order_by("-retrieved_at").first()
@@ -165,8 +220,10 @@ def overview_view(request: HttpRequest) -> HttpResponse:
 
 def explore_view(request: HttpRequest) -> HttpResponse:
     """Interactive Spatial Exploration (/explore/)."""
+    if request.GET.get("study_area") and _get_study_area(request) is None:
+        raise Http404(f"StudyArea '{request.GET.get('study_area')}' not found or inaccessible.")
     study_area = _get_study_area(request)
-    all_study_areas = StudyArea.objects.all().order_by("name")
+    all_study_areas = _get_accessible_study_areas(request)
 
     runs = []
     latest_run = None
@@ -214,8 +271,10 @@ def explore_view(request: HttpRequest) -> HttpResponse:
 
 def analyze_new_view(request: HttpRequest) -> HttpResponse:
     """Setup & Launch Analysis (/analysis/new/)."""
+    if request.GET.get("study_area") and _get_study_area(request) is None:
+        raise Http404(f"StudyArea '{request.GET.get('study_area')}' not found or inaccessible.")
     study_area = _get_study_area(request)
-    all_study_areas = StudyArea.objects.all().order_by("name")
+    all_study_areas = _get_accessible_study_areas(request)
     datasets = PopulationDataset.objects.all().order_by("-reference_epoch")
     profiles = AnalysisProfile.objects.all().order_by("-is_default", "name")
 
@@ -257,6 +316,7 @@ def analyze_new_view(request: HttpRequest) -> HttpResponse:
                 categories=selected_cats,
                 thresholds_minutes=thresholds,
                 category_weights=weights,
+                owner=request.user if request.user.is_authenticated else None,
             )
             run = engine.run(dry_run=False)
             messages.success(request, f"Analysis Run #{run.pk} completed successfully!")
@@ -280,8 +340,17 @@ def analysis_results_view(request: HttpRequest, run_id: int) -> HttpResponse:
         AnalysisRun.objects.select_related("study_area", "population_dataset", "profile"),
         pk=run_id,
     )
+    if not _can_access_run(request.user, run):
+        raise Http404("AnalysisRun not found.")
+
+    runs_filter = Q(study_area=run.study_area)
+    if request.user.is_authenticated:
+        runs_filter &= (Q(owner__isnull=True) | Q(owner=request.user))
+    else:
+        runs_filter &= Q(owner__isnull=True)
+
     all_runs = (
-        AnalysisRun.objects.filter(study_area=run.study_area)
+        AnalysisRun.objects.filter(runs_filter)
         .order_by("-started_at")[:10]
     )
 
@@ -302,7 +371,12 @@ def analysis_results_view(request: HttpRequest, run_id: int) -> HttpResponse:
 
 def compare_view(request: HttpRequest) -> HttpResponse:
     """Side-by-side run comparison (/compare/)."""
-    all_runs = AnalysisRun.objects.filter(status=AnalysisRun.Status.SUCCEEDED).select_related(
+    runs_filter = Q(status=AnalysisRun.Status.SUCCEEDED)
+    if request.user.is_authenticated:
+        runs_filter &= (Q(owner__isnull=True) | Q(owner=request.user))
+    else:
+        runs_filter &= Q(owner__isnull=True)
+    all_runs = AnalysisRun.objects.filter(runs_filter).select_related(
         "study_area", "population_dataset", "profile"
     ).order_by("-completed_at")
 
@@ -326,6 +400,10 @@ def compare_view(request: HttpRequest) -> HttpResponse:
         else:
             run_a = AnalysisRun.objects.filter(pk=id_a).select_related("study_area", "population_dataset", "profile").first()
             run_b = AnalysisRun.objects.filter(pk=id_b).select_related("study_area", "population_dataset", "profile").first()
+            if run_a and not _can_access_run(request.user, run_a):
+                run_a = None
+            if run_b and not _can_access_run(request.user, run_b):
+                run_b = None
 
             if not run_a or not run_b:
                 comparison_error = "One or both selected analysis runs were not found."
@@ -427,6 +505,8 @@ def compare_view(request: HttpRequest) -> HttpResponse:
 
 def data_quality_view(request: HttpRequest) -> HttpResponse:
     """Data provenance and quality audit (/data/)."""
+    if request.GET.get("study_area") and _get_study_area(request) is None:
+        raise Http404(f"StudyArea '{request.GET.get('study_area')}' not found or inaccessible.")
     study_area = _get_study_area(request)
     batches = ImportBatch.objects.all().order_by("-retrieved_at")
 
@@ -475,11 +555,19 @@ def data_quality_view(request: HttpRequest) -> HttpResponse:
         PopulationDataset.objects.all().prefetch_related("cells__study_area").order_by("id")
     )
 
+    from apps.geography.models import RegionalDataArtifact
+    from apps.geography.preparation.artifacts import discover_and_register_local_artifacts
+    discover_and_register_local_artifacts()
+    regional_artifacts = list(RegionalDataArtifact.objects.all().order_by("artifact_type", "name"))
+    dataset_links = list(study_area.dataset_links.select_related("artifact").all()) if study_area else []
+
     context = {
         "study_area": study_area,
         "audited_batches": audited_batches,
         "station_details": station_details,
         "pop_datasets": pop_datasets,
+        "regional_artifacts": regional_artifacts,
+        "dataset_links": dataset_links,
         "nav_active": "data",
     }
     return render(request, "data_quality.html", context)
@@ -487,13 +575,20 @@ def data_quality_view(request: HttpRequest) -> HttpResponse:
 
 def profiles_view(request: HttpRequest) -> HttpResponse:
     """Saved analysis profiles (/profiles/)."""
-    profiles = AnalysisProfile.objects.all().order_by("-is_default", "name")
+    if request.user.is_authenticated:
+        profiles = AnalysisProfile.objects.filter(
+            Q(owner__isnull=True) | Q(owner=request.user)
+        ).order_by("-is_default", "name")
+    else:
+        profiles = AnalysisProfile.objects.filter(owner__isnull=True).order_by("-is_default", "name")
     form = AnalysisProfileForm()
 
     if request.method == "POST":
         form = AnalysisProfileForm(request.POST)
         if form.is_valid():
-            profile = form.save()
+            profile = form.save(commit=False)
+            profile.owner = request.user if request.user.is_authenticated else None
+            profile.save()
             messages.success(request, f"Profile '{profile.name}' created successfully!")
             return redirect("profiles")
         else:
@@ -510,6 +605,15 @@ def profiles_view(request: HttpRequest) -> HttpResponse:
 def profile_edit_view(request: HttpRequest, profile_id: int) -> HttpResponse:
     """Edit an existing analysis profile (/profiles/<id>/edit/)."""
     profile = get_object_or_404(AnalysisProfile, pk=profile_id)
+    if not _can_access_profile(request.user, profile):
+        raise Http404("Profile not found.")
+    if profile.is_default and not (request.user.is_authenticated and request.user.is_staff):
+        messages.error(request, f"'{profile.name}' is a protected system default profile and cannot be edited.")
+        return redirect("profiles")
+    if profile.owner is not None and request.user.is_authenticated and profile.owner != request.user and not request.user.is_staff:
+        messages.error(request, "You do not have permission to edit this profile.")
+        return redirect("profiles")
+
     if profile.is_default:
         messages.warning(
             request,
@@ -540,8 +644,13 @@ def profile_edit_view(request: HttpRequest, profile_id: int) -> HttpResponse:
 def profile_delete_view(request: HttpRequest, profile_id: int) -> HttpResponse:
     """Delete a custom analysis profile (/profiles/<id>/delete/)."""
     profile = get_object_or_404(AnalysisProfile, pk=profile_id)
+    if not _can_access_profile(request.user, profile):
+        raise Http404("Profile not found.")
     if profile.is_default:
         messages.error(request, f"Cannot delete '{profile.name}' because it is a protected system default profile.")
+        return redirect("profiles")
+    if profile.owner is not None and request.user.is_authenticated and profile.owner != request.user and not request.user.is_staff:
+        messages.error(request, "You do not have permission to delete this profile.")
         return redirect("profiles")
 
     name = profile.name
@@ -555,7 +664,9 @@ def gap_analysis_view(request: HttpRequest, run_id: int) -> HttpResponse:
     from apps.accessibility.analysis.gaps import ALLOWED_CATEGORIES, ALLOWED_THRESHOLDS
 
     run = get_object_or_404(AnalysisRun, pk=run_id, status=AnalysisRun.Status.SUCCEEDED)
-    all_study_areas = StudyArea.objects.all().order_by("name")
+    if not _can_access_run(request.user, run):
+        raise Http404("AnalysisRun not found.")
+    all_study_areas = _get_accessible_study_areas(request)
 
     # Threshold param
     try:
@@ -596,3 +707,181 @@ def gap_analysis_view(request: HttpRequest, run_id: int) -> HttpResponse:
         "nav_active": "analyze",
     }
     return render(request, "gap_analysis.html", context)
+
+
+# ---------------------------------------------------------------------------
+# Phase 2D: Facility Planning views
+# ---------------------------------------------------------------------------
+
+
+def facility_planning_view(request: HttpRequest, run_id: int) -> HttpResponse:
+    """Facility Planning scenario builder (/analysis/<run_id>/plan-facilities/).
+
+    GET:  Renders the planning UI with baseline map context.
+    POST: Validates inputs via FacilityPlacementForm and runs the scenario
+          synchronously, then renders results inline.
+
+    Methodology disclosure is surfaced prominently in the template.
+    """
+    from apps.accessibility.analysis.placement import PLACEMENT_CATEGORIES, ALLOWED_THRESHOLDS
+    from apps.accessibility.analysis.placement_service import (
+        PlacementError,
+        PlacementRoutingError,
+        PlacementTooLargeError,
+        PlacementValidationError,
+        run_placement_scenario,
+    )
+    from apps.accessibility.forms import FacilityPlacementForm
+    from apps.accessibility.models import FacilityPlacementScenario
+
+    run = get_object_or_404(AnalysisRun, pk=run_id, status=AnalysisRun.Status.SUCCEEDED)
+    if not _can_access_run(request.user, run):
+        raise Http404("AnalysisRun not found.")
+    study_area = run.study_area
+
+    boundary_geojson = study_area.boundary.geojson if study_area and study_area.boundary else None
+    bounds = list(study_area.boundary.extent) if study_area and study_area.boundary else None
+
+    scenario_result = None
+    scenario_obj = None
+    placement_error = None
+    form = FacilityPlacementForm()
+
+    if request.method == "POST":
+        form = FacilityPlacementForm(request.POST)
+        if form.is_valid():
+            category = form.cleaned_data["category"]
+            threshold = form.cleaned_data["threshold_minutes"]
+            k = form.cleaned_data["k_facilities"]
+            candidates = form.cleaned_data["candidates_json"]
+
+            # Check study area containment (advisory — forms already validated coords)
+            boundary_rejections = form.validate_candidates_in_study_area(candidates, study_area)
+            if boundary_rejections:
+                for idx, reason in boundary_rejections:
+                    messages.warning(
+                        request,
+                        f"Candidate #{idx + 1} rejected: {reason}",
+                    )
+                # Remove rejected candidates
+                rejected_indices = {r[0] for r in boundary_rejections}
+                candidates = [c for i, c in enumerate(candidates) if i not in rejected_indices]
+                if len(candidates) < 2:
+                    placement_error = (
+                        "After boundary validation, fewer than 2 candidate points remain. "
+                        "Please add more candidates within the study area."
+                    )
+                    candidates = []
+
+            if candidates and not placement_error:
+                try:
+                    scenario_obj, result = run_placement_scenario(
+                        baseline_run=run,
+                        category=category,
+                        threshold_minutes=threshold,
+                        k_facilities=k,
+                        candidate_coords=candidates,
+                        owner=request.user if request.user.is_authenticated else None,
+                    )
+                    scenario_result = result
+                    messages.success(
+                        request,
+                        f"Placement Scenario #{scenario_obj.pk} completed: "
+                        f"{result.k_selected} site(s) selected, "
+                        f"{result.additional_population:.0f} additional population newly covered.",
+                    )
+                except PlacementTooLargeError as exc:
+                    placement_error = str(exc)
+                except PlacementValidationError as exc:
+                    placement_error = str(exc)
+                except PlacementRoutingError as exc:
+                    placement_error = (
+                        f"Routing failed: {exc}. "
+                        "Check that the Valhalla routing service is running."
+                    )
+                except PlacementError as exc:
+                    placement_error = str(exc)
+                except Exception as exc:
+                    placement_error = f"Unexpected error: {exc}"
+        else:
+            placement_error = "Please correct the form errors below."
+
+    # Previous scenarios for this run
+    past_scenarios = list(
+        FacilityPlacementScenario.objects.filter(
+            baseline_run=run,
+            status=FacilityPlacementScenario.Status.SUCCEEDED,
+        ).order_by("-created_at")[:10]
+    )
+
+    context = {
+        "run": run,
+        "study_area": study_area,
+        "boundary_geojson": boundary_geojson,
+        "bounds": bounds,
+        "form": form,
+        "placement_categories": sorted(PLACEMENT_CATEGORIES),
+        "allowed_thresholds": sorted(ALLOWED_THRESHOLDS),
+        "scenario_result": scenario_result,
+        "scenario_obj": scenario_obj,
+        "placement_error": placement_error,
+        "past_scenarios": past_scenarios,
+        "nav_active": "analyze",
+    }
+    return render(request, "facility_planning.html", context)
+
+
+def facility_scenario_detail_view(request: HttpRequest, scenario_id: int) -> HttpResponse:
+    """Detail view for a persisted placement scenario (/scenarios/<id>/)."""
+    from apps.accessibility.models import FacilityPlacementScenario
+
+    scenario = get_object_or_404(
+        FacilityPlacementScenario.objects.select_related(
+            "baseline_run", "baseline_run__study_area"
+        ),
+        pk=scenario_id,
+    )
+    if not _can_access_scenario(request.user, scenario):
+        raise Http404("FacilityPlacementScenario not found.")
+
+    selections = list(scenario.selections.select_related("candidate").order_by("selection_order"))
+    candidates = list(scenario.candidates.order_by("candidate_index"))
+
+    # Cell outcomes from first selection
+    first_sel = selections[0] if selections else None
+    cell_outcomes = (first_sel.cell_outcomes if first_sel else []) or []
+
+    run = scenario.baseline_run
+    study_area = run.study_area
+    boundary_geojson = study_area.boundary.geojson if study_area and study_area.boundary else None
+    bounds = list(study_area.boundary.extent) if study_area and study_area.boundary else None
+
+    context = {
+        "scenario": scenario,
+        "run": run,
+        "study_area": study_area,
+        "boundary_geojson": boundary_geojson,
+        "bounds": bounds,
+        "selections": selections,
+        "candidates": candidates,
+        "cell_outcomes": cell_outcomes[:200],  # limit for template iteration
+        "total_cell_outcomes": len(cell_outcomes),
+        "nav_active": "analyze",
+    }
+    return render(request, "facility_scenario_detail.html", context)
+
+
+def add_study_area_view(request: HttpRequest) -> HttpResponse:
+    """Location search, boundary preview, and dynamic StudyArea creation (/study-areas/add/)."""
+    all_study_areas = _get_accessible_study_areas(request)
+    target_slug = request.GET.get("study_area")
+    target_sa = None
+    if target_slug:
+        target_sa = all_study_areas.filter(slug=target_slug).first()
+
+    context = {
+        "all_study_areas": all_study_areas,
+        "target_study_area": target_sa,
+        "nav_active": "overview",
+    }
+    return render(request, "add_study_area.html", context)

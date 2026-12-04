@@ -83,8 +83,10 @@ class AccessibilityAnalysisEngine:
         batch_size: int = DEFAULT_BATCH_SIZE,
         method_version: str = "v1.0",
         valhalla_client: Callable[..., Any] | None = None,
+        owner: Any = None,
     ):
         self.study_area = study_area
+        self.owner = owner
 
         if population_dataset is None:
             population_dataset = (
@@ -516,6 +518,7 @@ class AccessibilityAnalysisEngine:
             study_area=self.study_area,
             population_dataset=self.population_dataset,
             profile=self.profile,
+            owner=self.owner,
             status=AnalysisRun.Status.SUCCEEDED,
             config_fingerprint=fingerprint,
             requested_config={

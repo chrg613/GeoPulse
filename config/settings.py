@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     "apps.core",
     "apps.geography",
     "apps.accessibility",
+    "apps.reports",
     "django.contrib.postgres",
 ]
 
@@ -114,3 +115,54 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # when running docker compose --profile routing up -d valhalla.
 # Leave blank to use the default (http://localhost:8002).
 VALHALLA_BASE_URL = os.getenv("VALHALLA_BASE_URL", "http://localhost:8002")
+
+# ---------------------------------------------------------------------------
+# Authentication (Phase 2E)
+# ---------------------------------------------------------------------------
+LOGIN_URL = "/login/"
+LOGIN_REDIRECT_URL = "/workspace/"
+LOGOUT_REDIRECT_URL = "/"
+
+# ---------------------------------------------------------------------------
+# Celery (Phase 2E)
+# ---------------------------------------------------------------------------
+CELERY_BROKER_URL = os.getenv("CELERY_BROKER_URL", "redis://localhost:6379/0")
+CELERY_RESULT_BACKEND = os.getenv("CELERY_RESULT_BACKEND", "redis://localhost:6379/0")
+CELERY_TASK_SERIALIZER = "json"
+CELERY_RESULT_SERIALIZER = "json"
+CELERY_ACCEPT_CONTENT = ["json"]
+CELERY_TIMEZONE = TIME_ZONE
+CELERY_TASK_TRACK_STARTED = True
+CELERY_TASK_ACKS_LATE = True  # re-queue on worker crash
+CELERY_WORKER_PREFETCH_MULTIPLIER = 1  # one task at a time per worker
+
+# ---------------------------------------------------------------------------
+# Reports (Phase 2E)
+# ---------------------------------------------------------------------------
+# Absolute path to the directory where generated PDF files are stored.
+# Must be outside the Git repository.  Created automatically on first use.
+GEOPULSE_REPORTS_DIR = os.getenv("GEOPULSE_REPORTS_DIR", str(BASE_DIR / "data" / "reports"))
+
+# Username of the shared demo admin account.  Existing demo AnalysisRun
+# records (owner=null) are readable by all authenticated users.
+GEOPULSE_DEMO_ADMIN = os.getenv("GEOPULSE_DEMO_ADMIN", "demo_admin")
+
+# ---------------------------------------------------------------------------
+# Phase 2F: Multi-Region Platform & Geocoding Configuration
+# ---------------------------------------------------------------------------
+GEOPULSE_GEOCODER_PROVIDER = os.getenv("GEOPULSE_GEOCODER_PROVIDER", "photon")
+PHOTON_BASE_URL = os.getenv("PHOTON_BASE_URL", "https://photon.komoot.io")
+PHOTON_TIMEOUT_SECONDS = float(os.getenv("PHOTON_TIMEOUT_SECONDS", "5.0"))
+OVERPASS_BOUNDARY_URL = os.getenv("OVERPASS_BOUNDARY_URL", "https://overpass-api.de/api/interpreter")
+OVERPASS_TIMEOUT_SECONDS = float(os.getenv("OVERPASS_TIMEOUT_SECONDS", "15.0"))
+
+# Maximum allowable StudyArea area in km² (prevents accidental continental requests)
+STUDY_AREA_MAX_AREA_KM2 = float(os.getenv("STUDY_AREA_MAX_AREA_KM2", "2500.0"))
+STUDY_AREA_MAX_VERTICES = int(os.getenv("STUDY_AREA_MAX_VERTICES", "50000"))
+
+# ---------------------------------------------------------------------------
+# CARTO Basemaps (Leaflet tile layers)
+# ---------------------------------------------------------------------------
+CARTO_API_KEY = os.getenv("CARTO_API_KEY", "")
+
+

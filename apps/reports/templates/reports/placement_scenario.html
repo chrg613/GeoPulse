@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Facility Placement Scenario Report — Scenario #{{ scenario.pk }}</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 18mm 16mm 20mm 16mm;
+      @bottom-left {
+        content: "GeoPulse Urban Spatial Analytics — Facility Placement Optimisation";
+        font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+        font-size: 7.5pt;
+        color: #718096;
+      }
+      @bottom-right {
+        content: "Page " counter(page) " of " counter(pages);
+        font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+        font-size: 7.5pt;
+        color: #718096;
+      }
+    }
+    body {
+      font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+      font-size: 9pt;
+      line-height: 1.45;
+      color: #2d3748;
+      margin: 0;
+      padding: 0;
+    }
+    h1 {
+      font-size: 18pt;
+      font-weight: 700;
+      color: #1a202c;
+      margin: 0 0 4px 0;
+    }
+    .subtitle {
+      font-size: 10pt;
+      color: #4a5568;
+      margin: 0 0 16px 0;
+      padding-bottom: 8px;
+      border-bottom: 2px solid #805ad5;
+    }
+    .header-meta {
+      display: table;
+      width: 100%;
+      margin-bottom: 18px;
+      background: #f7fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 4px;
+      padding: 8px 12px;
+      box-sizing: border-box;
+    }
+    .header-row {
+      display: table-row;
+    }
+    .header-cell {
+      display: table-cell;
+      padding: 3px 10px;
+      font-size: 8.5pt;
+    }
+    .header-cell strong {
+      color: #4a5568;
+    }
+    h2 {
+      font-size: 12pt;
+      color: #6b46c1;
+      margin: 18px 0 8px 0;
+      border-bottom: 1px solid #e2e8f0;
+      padding-bottom: 4px;
+    }
+    table.data-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 10px 0 16px 0;
+      font-size: 8.5pt;
+    }
+    table.data-table th, table.data-table td {
+      border: 1px solid #cbd5e0;
+      padding: 5px 8px;
+      text-align: left;
+    }
+    table.data-table th {
+      background-color: #faf5ff;
+      color: #6b46c1;
+      font-weight: 600;
+    }
+    table.data-table tr:nth-child(even) {
+      background-color: #f7fafc;
+    }
+    .kpi-cards {
+      display: table;
+      width: 100%;
+      margin: 12px 0 16px 0;
+    }
+    .kpi-card {
+      display: table-cell;
+      width: 25%;
+      background: #f7fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 4px;
+      text-align: center;
+      padding: 10px 6px;
+    }
+    .kpi-value {
+      font-size: 13pt;
+      font-weight: 700;
+      color: #6b46c1;
+      margin-bottom: 2px;
+    }
+    .kpi-label {
+      font-size: 7.5pt;
+      color: #718096;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .disclosure-box {
+      background-color: #fffaf0;
+      border: 1px solid #feebc8;
+      border-left: 4px solid #dd6b20;
+      padding: 8px 12px;
+      margin: 14px 0;
+      font-size: 8pt;
+      color: #7b341e;
+      border-radius: 2px;
+    }
+    .disclosure-title {
+      font-weight: 700;
+      margin-bottom: 3px;
+      text-transform: uppercase;
+      font-size: 7.5pt;
+      letter-spacing: 0.5px;
+    }
+    .attribution-footer {
+      margin-top: 24px;
+      padding-top: 10px;
+      border-top: 1px solid #e2e8f0;
+      font-size: 7.5pt;
+      color: #718096;
+      line-height: 1.4;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>Facility Placement Scenario Report</h1>
+  <div class="subtitle">Scenario #{{ scenario.pk }} — {{ scenario.category|title }} (k={{ scenario.k_facilities }}) at T={{ scenario.threshold_minutes }}m</div>
+
+  <div class="header-meta">
+    <div class="header-row">
+      <div class="header-cell"><strong>Study Area:</strong> {{ study_area.name }}</div>
+      <div class="header-cell"><strong>Baseline Run:</strong> Run #{{ run.pk }}</div>
+      <div class="header-cell"><strong>Algorithm:</strong> {{ scenario.algorithm_version }}</div>
+    </div>
+    <div class="header-row">
+      <div class="header-cell"><strong>Report ID:</strong> #{{ report.pk }}</div>
+      <div class="header-cell"><strong>Generated:</strong> {{ generated_at|date:"Y-m-d H:i:s T" }}</div>
+      <div class="header-cell"><strong>Candidate Sites Evaluated:</strong> {{ candidates|length }}</div>
+    </div>
+  </div>
+
+  <h2>1. Scenario Metrics & Coverage Gains</h2>
+  <div class="kpi-cards">
+    <div class="kpi-card">
+      <div class="kpi-value">{{ kpis.baseline_covered_population|floatformat:0 }}</div>
+      <div class="kpi-label">Baseline Covered Pop</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-value">+{{ kpis.additional_population|floatformat:0 }}</div>
+      <div class="kpi-label">Net New Covered Pop</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-value">{{ kpis.scenario_covered_population|floatformat:0 }}</div>
+      <div class="kpi-label">Total Scenario Pop</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-value">{{ kpis.scenario_coverage_pct|floatformat:1 }}%</div>
+      <div class="kpi-label">New Coverage Share</div>
+    </div>
+  </div>
+
+  <h2>2. Selected Facility Access Points (Greedy Maximum-Coverage Order)</h2>
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>Order</th>
+        <th>Candidate ID</th>
+        <th>Coordinates (Lon, Lat)</th>
+        <th>Marginal Population Gain</th>
+        <th>Cumulative Population Gain</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for sel in selections %}
+      <tr>
+        <td><strong>#{{ sel.selection_order }}</strong></td>
+        <td>Candidate {{ sel.candidate.candidate_index }}</td>
+        <td>
+          {% if sel.candidate.snapped_point %}
+            {{ sel.candidate.snapped_point.x|floatformat:5 }}, {{ sel.candidate.snapped_point.y|floatformat:5 }}
+          {% else %}
+            {{ sel.candidate.submitted_point.x|floatformat:5 }}, {{ sel.candidate.submitted_point.y|floatformat:5 }}
+          {% endif %}
+        </td>
+        <td><strong>+{{ sel.marginal_population|floatformat:1 }}</strong></td>
+        <td>{{ sel.cumulative_population|floatformat:1 }}</td>
+      </tr>
+      {% empty %}
+      <tr>
+        <td colspan="5" style="text-align:center; color:#718096;">No candidate sites yielded marginal coverage gains beyond baseline.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <h2>3. Complete Candidate Roster & Routing Diagnostics</h2>
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>Index</th>
+        <th>Submitted Point</th>
+        <th>Network Snapped Point</th>
+        <th>Snap Distance</th>
+        <th>Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for c in candidates %}
+      <tr>
+        <td>{{ c.candidate_index }}</td>
+        <td>{{ c.submitted_point.x|floatformat:5 }}, {{ c.submitted_point.y|floatformat:5 }}</td>
+        <td>
+          {% if c.snapped_point %}
+            {{ c.snapped_point.x|floatformat:5 }}, {{ c.snapped_point.y|floatformat:5 }}
+          {% else %}
+            —
+          {% endif %}
+        </td>
+        <td>
+          {% if c.snap_distance_m != None %}
+            {{ c.snap_distance_m|floatformat:1 }} m
+          {% else %}
+            —
+          {% endif %}
+        </td>
+        <td>{{ c.get_status_display }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <h2>4. Mandatory Disclosures & Real-World Limits</h2>
+  <div class="disclosure-box">
+    <div class="disclosure-title">Hypothetical Access Points Only — No Real Estate / Buildability Suitability</div>
+    Candidate and selected coordinates represent hypothetical pedestrian access points on the OpenStreetMap walking graph for analytical modelling only. This report does NOT assess land availability, ownership, zoning, planning permissions, topography, environmental restrictions, capital/operating costs, or structural engineering feasibility.
+  </div>
+
+  <div class="disclosure-box">
+    <div class="disclosure-title">Greedy Heuristic Optimisation</div>
+    Selection follows a greedy maximum-coverage algorithm which guarantees a (1 - 1/e) ≈ 63% theoretical approximation ratio for submodular coverage objectives. It identifies optimal single-step marginal gains but is not guaranteed to equal the global optimum of an exhaustive integer linear program.
+  </div>
+
+  <div class="attribution-footer">
+    OpenStreetMap data © OpenStreetMap contributors (ODbL).<br>
+    Valhalla Pedestrian Matrix Routing Engine (GIS-OPS).<br>
+    Compiled deterministically by GeoPulse Platform.
+  </div>
+
+</body>
+</html>

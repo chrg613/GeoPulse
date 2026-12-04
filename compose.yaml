@@ -20,6 +20,20 @@ services:
       timeout: 5s
       retries: 15
 
+  # ---------------------------------------------------------------------------
+  # Redis — Celery message broker and result backend (Phase 2E)
+  # ---------------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "${REDIS_FORWARD_PORT:-6380}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   web:
     build:
       context: .
@@ -37,10 +51,53 @@ services:
       # Set VALHALLA_BASE_URL so the web container can reach the routing service
       # when started with --profile routing.
       VALHALLA_BASE_URL: ${VALHALLA_BASE_URL:-http://valhalla:8002}
+      # Phase 2E: Celery broker/backend
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
+      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/0}
+      # Phase 2E: Generated report storage directory (outside Git)
+      GEOPULSE_REPORTS_DIR: ${GEOPULSE_REPORTS_DIR:-/app/data/reports}
+      # Phase 2E: Demo admin username (existing runs assigned to this user)
+      GEOPULSE_DEMO_ADMIN: ${GEOPULSE_DEMO_ADMIN:-demo_admin}
+      # CARTO Basemaps API key
+      CARTO_API_KEY: ${CARTO_API_KEY:-}
     ports:
       - "8000:8000"
     depends_on:
       db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - .:/app
+
+  # ---------------------------------------------------------------------------
+  # Celery worker — background PDF/report generation (Phase 2E)
+  # ---------------------------------------------------------------------------
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: sh -c "celery -A config.celery_app worker --loglevel=info --concurrency=2 -Q reports,default"
+    restart: unless-stopped
+    environment:
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-local-only-change-me}
+      DJANGO_DEBUG: ${DJANGO_DEBUG:-1}
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}
+      POSTGRES_DB: ${POSTGRES_DB:-geopulse}
+      POSTGRES_USER: ${POSTGRES_USER:-geopulse}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-geopulse-local-password}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
+      VALHALLA_BASE_URL: ${VALHALLA_BASE_URL:-http://valhalla:8002}
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
+      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/0}
+      GEOPULSE_REPORTS_DIR: ${GEOPULSE_REPORTS_DIR:-/app/data/reports}
+      GEOPULSE_DEMO_ADMIN: ${GEOPULSE_DEMO_ADMIN:-demo_admin}
+      CARTO_API_KEY: ${CARTO_API_KEY:-}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     volumes:
       - .:/app
