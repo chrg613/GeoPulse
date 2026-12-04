@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+import tempfile
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import numpy as np
+import pyproj
+import rasterio
 from django.contrib.auth import get_user_model
 from django.contrib.gis.geos import MultiPolygon, Point, Polygon
-from django.test import TestCase
+from django.test import TestCase, override_settings
+from rasterio.crs import CRS
+from rasterio.transform import from_bounds
 
 from apps.accessibility.models import GridCell, PopulationDataset
 from apps.geography.models import (
@@ -35,6 +42,43 @@ User = get_user_model()
 
 class RegionalArtifactProvisioningTests(TestCase):
     def setUp(self):
+        # 0. Provision isolated temporary artifact directory so CI never depends on gitignored data/
+        self._temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temp_dir.cleanup)
+        base_dir = Path(self._temp_dir.name)
+
+        pbf_path = base_dir / "data/raw/pbf/northern-zone-latest.osm.pbf"
+        pbf_path.parent.mkdir(parents=True, exist_ok=True)
+        pbf_path.write_bytes(b"synthetic-osm-pbf")
+
+        valhalla_path = base_dir / "data/valhalla/custom_files/valhalla_tiles.tar"
+        valhalla_path.parent.mkdir(parents=True, exist_ok=True)
+        valhalla_path.write_bytes(b"synthetic-valhalla-tiles")
+
+        pop_path = base_dir / "data/raw/population/GHS_POP_E2025_GLOBE_R2023A_54009_100_V1_0_R6_C26.tif"
+        pop_path.parent.mkdir(parents=True, exist_ok=True)
+        to_moll = pyproj.Transformer.from_crs("EPSG:4326", "ESRI:54009", always_xy=True)
+        xmin, ymin = to_moll.transform(77.20, 28.45)
+        xmax, ymax = to_moll.transform(77.50, 28.75)
+        data = np.full((10, 10), 100.0, dtype=np.float32)
+        with rasterio.open(
+            pop_path,
+            "w",
+            driver="GTiff",
+            height=10,
+            width=10,
+            count=1,
+            dtype=data.dtype,
+            crs=CRS.from_string("ESRI:54009"),
+            transform=from_bounds(xmin, ymin, xmax, ymax, 10, 10),
+            nodata=-200.0,
+        ) as dst:
+            dst.write(data, 1)
+
+        self._override = override_settings(BASE_DIR=base_dir)
+        self._override.enable()
+        self.addCleanup(self._override.disable)
+
         # 1. Discover local artifacts on disk
         discover_and_register_local_artifacts()
 
@@ -147,7 +191,7 @@ class RegionalArtifactProvisioningTests(TestCase):
         second_pop_link = StudyAreaDatasetLink.objects.get(study_area=sa_second, role="population_source")
         self.assertEqual(noida_pop_link.artifact_id, second_pop_link.artifact_id)
 
-    @patch("apps.geography.preparation.service.route_pedestrian")
+    @patch("apps.geography.preparation.routing_verifier.route_pedestrian")
     def test_pipeline_idempotency_on_repeated_runs(self, mock_route):
         """Re-running preparation pipeline on an already prepared StudyArea retains READY without duplicating cells."""
         mock_route.return_value = RouteResult(

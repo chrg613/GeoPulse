@@ -27,7 +27,6 @@ from apps.geography.routing import (
     ValhallaConnectionError,
     ValhallaError,
     ValhallaHTTPError,
-    route_pedestrian,
 )
 
 logger = logging.getLogger(__name__)

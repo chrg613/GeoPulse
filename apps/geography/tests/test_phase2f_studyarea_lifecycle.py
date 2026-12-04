@@ -341,7 +341,7 @@ class StudyAreaPreparationPipelineTests(TestCase):
             self.assertNotEqual(data["preparation_id"], prep.id)
             self.assertEqual(data["retry_count"], 2)
 
-    @patch("apps.geography.preparation.service.route_pedestrian")
+    @patch("apps.geography.preparation.routing_verifier.route_pedestrian")
     def test_run_preparation_pipeline_success(self, mock_route):
         """Running preparation pipeline to completion updates StudyArea to READY when all components are present."""
         from django.contrib.gis.geos import Point
@@ -413,7 +413,7 @@ class StudyAreaPreparationPipelineTests(TestCase):
         self.sa.refresh_from_db()
         self.assertEqual(self.sa.status, StudyArea.Status.READY)
 
-    @patch("apps.geography.preparation.service.route_pedestrian")
+    @patch("apps.geography.preparation.routing_verifier.route_pedestrian")
     def test_run_preparation_pipeline_partial_when_some_components_unready(self, mock_route):
         """Pipeline marks PARTIAL when routing is verified but feature layers are absent."""
         mock_route.return_value = RouteResult(
